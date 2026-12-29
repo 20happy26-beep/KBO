@@ -1,5 +1,5 @@
 /* =====================================================================
-   KBO경영 - 더 레전드 — v1.2.1
+   KBO경영 - 더 레전드 — v1.2.2
    1982~2026 시즌별 카드 감독 시뮬레이션 (vanilla JS, no build step)
    데이터: data/teams.json, data/players.json
    저장: localStorage 'kbo_legend_save_v1'
@@ -10,7 +10,7 @@
   /* ------------------------------------------------------------------
      1. 상수 / 확률표 / 비용표
      ------------------------------------------------------------------ */
-  var VERSION = 'v1.2.1';
+  var VERSION = 'v1.2.2';
   var SAVE_KEY = 'kbo_legend_save_v1';
 
   var STAR_COEF = [0.70, 0.78, 0.86, 0.93, 1.00];        // ★1~★5 능력치 계수
@@ -94,6 +94,16 @@
   // 패치노트
   var PATCH_NOTES = [
     {
+      version: 'v1.2.2', date: '2026-12-29', title: '경기 종료 승리팀만 골드 · 선수 이름 전체 표시 · 실제 액션 사진!',
+      items: [
+        '🐛 <b>하이라이트 관전 승패 색 버그 수정</b> — 경기가 끝난 뒤 결과 화면이 <b>원정 승리</b>일 때 진 팀(홈)에 골드색이 칠해지고 이긴 팀(원정)이 회색으로 보이던 문제를 고쳤습니다. 승패를 "내 팀 승리 여부"가 아니라 <b>양 팀 점수</b>로 판정하도록 바꿔, 이제 <b>이긴 팀만 골드</b> · 진 팀은 뮤트(흰/회색) · 무승부는 양 팀 중립입니다.',
+        '🏁 <b>중계 스코어보드 종료 표시</b> — 경기 중에는 <b>공격 중인 팀</b>만 은은하게 표시하고, <b>경기 종료</b> 배지가 뜬 뒤에는 <b>이긴 팀만</b> 골드로 빛납니다. 라인스코어의 R 열과 팀명도 승리팀만 골드, 진 팀은 뮤트!',
+        '📝 <b>선수 이름 전체 표시 (앞 2글자 자르기 제거)</b> — 주자 다이아몬드 이름표가 `카스`·`알칸`처럼 두 글자로 잘리던 문제를 없앴습니다. 이제 <b>카스트로 · 알칸타라 · 에르난데스</b>처럼 4~5글자도 전체 이름으로 표시하고, 이름 길이에 따라 글자 크기를 자동으로 줄여(<b>len-2~len-6</b>) 잘리거나 줄바꿈되지 않습니다. 3글자는 기본 크기 그대로!',
+        '⚾ <b>캔버스 필드 이름표</b> — 경기장 위 타자·주자 마커 아래에도 전체 이름을 표시합니다 (3글자 기본, 4~5글자 이상은 자동 축소).',
+        '🖼 <b>실제 타격·투구 활동 사진 (7명)</b> — Wikimedia Commons에서 HTTP 200 이미지로 검증한 <b>류현진 · 이승엽 · 이대호 · 김광현 · 손아섭 · 오승환 · 이범호</b>의 실제 투구·타격 활동 사진을 해당 선수 카드에 적용했습니다. 나머지 선수는 그대로 KBO 공식 시즌/레전드 사진이며, 사진이 실패하면 기존 KBO 공식 사진 → 이름 폴백 순서로 자동 대체되어 깨진 이미지는 0장입니다.'
+      ]
+    },
+    {
       version: 'v1.2.1', date: '2026-12-29', title: '라이브 카드 성급별 분리 — ★1~★5 각각 별도 카드! (총 5,344장)',
       items: [
         '🃏 <b>라이브 카드 성급 분리</b> — 1982~2026 <b>798명</b>의 (시즌, 선수)마다 <b>★1 · ★2 · ★3 · ★4 · ★5 각각 별도 카드</b>로! (798 × 5 = <b>3,990장</b>) 성급 승급은 없고, 카드마다 성급·능력치가 그 성급에 맞게 <b>고정</b>됩니다.',
@@ -162,9 +172,41 @@
   function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
   function stars(n) { var s = ''; for (var i = 0; i < n; i++) s += '★'; return s; }
 
+  // v1.2.2 — 이름 길이별 글자 크기 헬퍼 클래스 (2글자 len-2 · 3글자 len-3 · 4글자 len-4 · 5글자 len-5 · 6글자+ len-6)
+  // 3글자는 기본 크기로 선명하게, 4~5+글자는 글자 크기를 줄여 잘림·줄바꿈 없이 전체 이름을 표시한다.
+  function nameLenCls(name) {
+    var len = String(name == null ? '' : name).length;
+    if (len <= 2) return 'len-2';
+    if (len === 3) return 'len-3';
+    if (len === 4) return 'len-4';
+    if (len === 5) return 'len-5';
+    return 'len-6';
+  }
+  // v1.2.2 — 승패 색 클래스: 내 팀이 아니라 '양 팀 점수'로만 판정 (승 = win · 패 = lose · 무 = draw)
+  function winLoseCls(score, oppScore) {
+    return score > oppScore ? 'win' : (score < oppScore ? 'lose' : 'draw');
+  }
+  // v1.2.2 — 사진 <img>: 실패하면 1차로 기존 KBO 공식 사진(data-fb) → 그것도 실패하면 폴백 이름(noimg)으로 대체
+  function photoImgHtml(photo, fallback, alt, lazy) {
+    if (!photo) return '';
+    return '<img src="' + esc(photo) + '"' + (fallback ? ' data-fb="' + esc(fallback) + '"' : '') + ' alt="' + esc(alt || '') + '"' + (lazy ? ' loading="lazy"' : '') + ' onerror="__kboPhotoErr(this)">';
+  }
+
   /* ------------------------------------------------------------------
      3. 데이터
      ------------------------------------------------------------------ */
+  // v1.2.2 — Wikimedia Commons에서 HTTP 200 · image/* MIME 으로 검증한 실제 타격·투구 활동 사진
+  // key = '선수명|역할(B/P)'. 적용된 카드의 기존 KBO 공식 시즌/레전드 사진(photo)은 photoFallback 으로 남아
+  // 이미지 로드 실패 시 1차 폴백이 된다. (깨진 이미지 0장)
+  var ACTION_PHOTOS = {
+    '류현진|P': { url: 'https://upload.wikimedia.org/wikipedia/commons/thumb/f/fd/Hyun_jin_Ryu_2013_NLDS.jpg/500px-Hyun_jin_Ryu_2013_NLDS.jpg', note: 'Hyun jin Ryu 2013 NLDS · CC BY-SA 2.0 · Derral Chen (Wikimedia Commons)' },
+    '이승엽|B': { url: 'https://upload.wikimedia.org/wikipedia/commons/thumb/1/1f/YG-Lee-Seung-Yeop.jpg/500px-YG-Lee-Seung-Yeop.jpg', note: 'YG-Lee-Seung-Yeop · CC BY-SA 3.0 · Cake6 (Wikimedia Commons)' },
+    '이대호|B': { url: 'https://upload.wikimedia.org/wikipedia/commons/thumb/4/4d/DSC08698_Dae-Ho_Lee.jpg/500px-DSC08698_Dae-Ho_Lee.jpg', note: 'DSC08698 Dae-Ho Lee · CC BY-SA 2.0 · shi_k (Wikimedia Commons)' },
+    '김광현|P': { url: 'https://upload.wikimedia.org/wikipedia/commons/thumb/d/d6/SK_%ED%88%AC%EC%88%98_%EA%B9%80%EA%B4%91%ED%98%84_%EC%84%A0%EC%88%98%2C_%EC%8B%9C%EB%B2%94%EA%B2%BD%EA%B8%B0_%EB%B3%B5%EA%B7%80%EC%A0%84_%EC%82%AC%EC%A7%84_%EB%B0%A9%EC%B6%9C_%287%29.jpg/500px-SK_%ED%88%AC%EC%88%98_%EA%B9%80%EA%B4%91%ED%98%84_%EC%84%A0%EC%88%98%2C_%EC%8B%9C%EB%B2%94%EA%B2%BD%EA%B8%B0_%EB%B3%B5%EA%B7%80%EC%A0%84_%EC%82%AC%EC%A7%84_%EB%B0%A9%EC%B6%9C_%287%29.jpg', note: 'SK 김광현 시범경기 복귀전 (7) · CC BY 4.0 · MarShall (Wikimedia Commons)' },
+    '손아섭|B': { url: 'https://upload.wikimedia.org/wikipedia/commons/thumb/4/49/2017_02_28_WBC_%ED%8F%89%EA%B0%80%EC%A0%84_3_%EC%86%90%EC%95%84%EC%84%AD.jpg/500px-2017_02_28_WBC_%ED%8F%89%EA%B0%80%EC%A0%84_3_%EC%86%90%EC%95%84%EC%84%AD.jpg', note: '2017 WBC 평가전 손아섭 · CC BY 4.0 · WiiWii (Wikimedia Commons)' },
+    '오승환|P': { url: 'https://upload.wikimedia.org/wikipedia/commons/thumb/a/a0/Seung-hwan_Oh_boss.jpg/500px-Seung-hwan_Oh_boss.jpg', note: 'Seung-hwan Oh boss · CC BY-SA 4.0 · Johnmaxmena2 (Wikimedia Commons)' },
+    '이범호|B': { url: 'https://upload.wikimedia.org/wikipedia/commons/thumb/f/fe/SH-Yi-Beom-ho20100605.jpg/500px-SH-Yi-Beom-ho20100605.jpg', note: 'SH-Yi-Beom-ho 20100605 · CC BY-SA 4.0 · Cake6 (Wikimedia Commons)' }
+  };
   var DATA = {
     teams: [], teamById: {}, cards: [], cardByUid: {}, byType: { live: [], impact: [], signature: [], gg: [], allstar: [], national: [] },
     liveByStar: { 1: [], 2: [], 3: [], 4: [], 5: [] }, livePast: [], livePastByStar: { 1: [], 2: [], 3: [], 4: [], 5: [] },
@@ -237,6 +279,16 @@
     for (i = 0; i < seeds.length; i++) out.push(makeSeedCard(seeds[i], 'impact'));
     for (i = 0; i < extras.length; i++) if (!usedExtra[extras[i].uid]) out.push(extras[i]);
     DATA.cards = out;
+    // v1.2.2 — 검증된 Wikimedia Commons 활동 사진 적용 (기존 KBO 공식 시즌/레전드 사진은 1차 폴백 photoFallback 으로 보존)
+    for (i = 0; i < out.length; i++) {
+      var apCard = ACTION_PHOTOS[out[i].name + '|' + (out[i].role === 'H' ? 'B' : out[i].role)];
+      if (apCard && apCard.url) {
+        if (out[i].photo && out[i].photo !== apCard.url) out[i].photoFallback = out[i].photo;
+        out[i].photo = apCard.url;
+        out[i].photoType = 'action-real';
+        out[i].photoNote = apCard.note || '';
+      }
+    }
     for (i = 0; i < DATA.cards.length; i++) {
       var c = DATA.cards[i];
       if (c.role === 'H') c.role = 'B';
@@ -1446,7 +1498,7 @@
     var tc = teamColor(src.teamId), tc2 = teamColor2(src.teamId);
     var img = '';
     var noimg = !src.photo;
-    if (src.photo) img = '<img src="' + esc(src.photo) + '" alt="' + esc(src.name) + '" loading="lazy" onerror="this.parentNode.parentNode.classList.add(\'noimg\');this.remove();">';
+    if (src.photo) img = photoImgHtml(src.photo, src.photoFallback, src.name, true);
     var starsHtml = '<div class="c-stars">' + stars(c.star) + '</div>';
     var enh = c.enh > 0 ? '<span class="c-enh">+' + c.enh + '</span>' : '';
     var lv = c.lv > 0 ? '<span class="c-lv">LV ' + c.lv + '</span>' : '';
@@ -1457,7 +1509,7 @@
       + '<div class="c-top"><span class="c-type">' + spec.tag + '</span><span class="c-ovr"><small>OVR</small><b>' + k.ovr + '</b></span></div>'
       + starsHtml + '<div class="c-year">' + src.year + '</div>' + lv + enh
       + '<div class="c-pos">' + src.pos + '</div>'
-      + '<div class="c-bottom"><div class="c-name">' + esc(src.name) + '</div><div class="c-team">' + esc(teamShort(src.teamId)) + ' · ' + spec.name + '</div></div>'
+      + '<div class="c-bottom"><div class="c-name ' + nameLenCls(src.name) + '">' + esc(src.name) + '</div><div class="c-team">' + esc(teamShort(src.teamId)) + ' · ' + spec.name + '</div></div>'
       + '</div>';
   }
 
@@ -1466,7 +1518,7 @@
     var spec = CARD_TYPES[d.cardType];
     var cls = 'card ' + spec.cls + ' s' + d.star + (size === 'mini' ? ' mini' : '') + (locked ? ' locked' : '');
     var tc = teamColor(d.teamId), tc2 = teamColor2(d.teamId);
-    var img = d.photo ? '<img src="' + esc(d.photo) + '" alt="' + esc(d.name) + '" loading="lazy" onerror="this.parentNode.parentNode.classList.add(\'noimg\');this.remove();">' : '';
+    var img = d.photo ? photoImgHtml(d.photo, d.photoFallback, d.name, true) : '';
     var noimg = !d.photo;
     return '<div class="' + cls + (noimg ? ' noimg' : '') + '" style="--tc:' + tc + ';--tc2:' + tc2 + '" data-act="dexcard" data-uid="' + d.uid + '">'
       + '<div class="c-art">' + img + '</div>'
@@ -1475,7 +1527,7 @@
       + '<div class="c-top"><span class="c-type">' + spec.tag + '</span><span class="c-ovr"><small>OVR</small><b>' + d.ovr + '</b></span></div>'
       + '<div class="c-stars">' + stars(d.star) + '</div><div class="c-year">' + d.year + '</div>'
       + '<div class="c-pos">' + d.pos + '</div>'
-      + '<div class="c-bottom"><div class="c-name">' + esc(d.name) + '</div><div class="c-team">' + esc(teamShort(d.teamId)) + ' · ' + spec.name + '</div></div>'
+      + '<div class="c-bottom"><div class="c-name ' + nameLenCls(d.name) + '">' + esc(d.name) + '</div><div class="c-team">' + esc(teamShort(d.teamId)) + ' · ' + spec.name + '</div></div>'
       + (locked ? '<div class="c-lock">🔒</div>' : '')
       + '</div>';
   }
@@ -1485,10 +1537,10 @@
     var k = cardCalc(c);
     var spec = CARD_TYPES[src.cardType];
     return '<div class="card mini ' + spec.cls + ' s' + c.star + (src.photo ? '' : ' noimg') + '" style="--tc:' + teamColor(src.teamId) + ';--tc2:' + teamColor2(src.teamId) + '">'
-      + '<div class="c-art">' + (src.photo ? '<img src="' + esc(src.photo) + '" alt="" onerror="this.parentNode.parentNode.classList.add(\'noimg\');this.remove();">' : '') + '</div>'
+      + '<div class="c-art">' + photoImgHtml(src.photo, src.photoFallback, '', false) + '</div>'
       + '<div class="c-fb">' + fbNameHtml(src.name, 20) + '</div>'
       + '<div class="c-shade"></div><div class="c-top"><span class="c-type">' + spec.tag + '</span><span class="c-ovr"><small>OVR</small><b>' + k.ovr + '</b></span></div>'
-      + '<div class="c-bottom"><div class="c-name">' + esc(src.name) + '</div><div class="c-team">' + esc(src.year) + ' ' + esc(teamShort(src.teamId)) + '</div></div>'
+      + '<div class="c-bottom"><div class="c-name ' + nameLenCls(src.name) + '">' + esc(src.name) + '</div><div class="c-team">' + esc(src.year) + ' ' + esc(teamShort(src.teamId)) + '</div></div>'
       + '</div>';
   }
 
@@ -1579,13 +1631,13 @@
         var k = cardCalc(fake);
         var spec = CARD_TYPES[d.cardType];
         html += '<div class="card ' + spec.cls + ' s5' + (d.photo ? '' : ' noimg') + (ob.rep === d.uid ? ' sel' : '') + '" style="--tc:' + teamColor(d.teamId) + ';--tc2:' + teamColor2(d.teamId) + '" data-act="ob-rep" data-uid="' + d.uid + '">'
-          + '<div class="c-art">' + (d.photo ? '<img src="' + esc(d.photo) + '" alt="" loading="lazy" onerror="this.parentNode.parentNode.classList.add(\'noimg\');this.remove();">' : '') + '</div>'
+          + '<div class="c-art">' + photoImgHtml(d.photo, d.photoFallback, '', true) + '</div>'
           + '<div class="c-fb">' + fbNameHtml(d.name, 30) + '<div class="c-fb-num">' + d.year + ' · ' + esc(teamShort(d.teamId)) + '</div></div>'
           + '<div class="c-shine"></div><div class="c-shade"></div>'
           + '<div class="c-top"><span class="c-type">' + spec.tag + '</span><span class="c-ovr"><small>OVR</small><b>' + k.ovr + '</b></span></div>'
           + '<div class="c-stars">★★★★★</div><div class="c-year">' + d.year + '</div>'
           + '<div class="c-pos">' + d.pos + '</div>'
-          + '<div class="c-bottom"><div class="c-name">' + esc(d.name) + '</div><div class="c-team">' + esc(teamShort(d.teamId)) + ' · ' + spec.name + '</div></div></div>';
+          + '<div class="c-bottom"><div class="c-name ' + nameLenCls(d.name) + '">' + esc(d.name) + '</div><div class="c-team">' + esc(teamShort(d.teamId)) + ' · ' + spec.name + '</div></div></div>';
       }
       html += '</div>';
       if (ob.rep) {
@@ -1989,7 +2041,7 @@
       var src = srcOf(c), k = cardCalc(c);
       return '<div class="slot" data-act="slot" data-kind="' + kind + '" data-idx="' + idx + '">'
         + '<span class="s-tag"><b>' + label + '</b><small>' + sub + '</small></span>'
-        + '<span class="s-mini" style="--tc:' + teamColor(src.teamId) + ';--frame:' + '#4a5872' + '">' + (src.photo ? '<img src="' + esc(src.photo) + '" alt="">' : '<span class="s-fb">' + esc(src.name.slice(0, 1)) + '</span>') + '</span>'
+        + '<span class="s-mini" style="--tc:' + teamColor(src.teamId) + ';--frame:' + '#4a5872' + '">' + '<span class="s-fb ' + nameLenCls(src.name) + '">' + esc(src.name) + '</span>' + photoImgHtml(src.photo, src.photoFallback, src.name, true) + '</span>'
         + '<span class="s-main"><span class="s-name">' + esc(src.name) + ' <small class="dim">' + src.year + ' ' + esc(teamShort(src.teamId)) + '</small></span><span class="s-sub">' + CARD_TYPES[src.cardType].name + ' ★' + c.star + ' · LV ' + (c.lv || 0) + ' · +' + (c.enh || 0) + '</span></span>'
         + '<span class="s-ovr">' + k.ovr + '</span>'
         + '<button type="button" class="s-x" data-act="slot-clear" data-kind="' + kind + '" data-idx="' + idx + '">✕</button></div>';
@@ -2339,7 +2391,7 @@
       + '<div class="cd-meta">' + d.year + ' · ' + esc(teamShort(d.teamId)) + ' · ' + d.pos + ' (' + POS_NAME[d.pos] + ') · ' + spec.name + ' ' + stars(d.star) + '</div>'
       + '<div class="cd-meta">기본 OVR <b style="color:var(--gold)">' + d.ovr + '</b>' + (d.cardType === 'impact' ? ' · 임팩트 ×1.04' : d.cardType === 'live' ? ' · ★' + d.star + ' 고정 (능력치 ×' + STAR_COEF[clamp(d.star, 1, 5) - 1].toFixed(2) + ' · 훈련·강화로 성장)' : '') + '</div>'
       + '<div class="cd-desc">' + esc(d.desc || '') + '</div>'
-      + '<div class="cd-meta" style="margin-top:6px">' + (have ? '<span class="ok">✔ 수집 완료 — 보유 중</span>' : '<span class="dim">🔒 아직 수집하지 못한 카드</span>') + ' · 사진: ' + ({ season: '해당 시즌 사진', action: '다른 시즌 활동 사진', legend: 'KBO 공식 레전드 40 포스터', fallback: '이미지 없음(스타일 폴백)' }[d.photoType] || d.photoType) + '</div>'
+      + '<div class="cd-meta" style="margin-top:6px">' + (have ? '<span class="ok">✔ 수집 완료 — 보유 중</span>' : '<span class="dim">🔒 아직 수집하지 못한 카드</span>') + ' · 사진: ' + ({ season: '해당 시즌 사진', action: '다른 시즌 활동 사진', 'action-real': '실제 활동 사진 (Wikimedia Commons)', legend: 'KBO 공식 레전드 40 포스터', fallback: '이미지 없음(스타일 폴백)' }[d.photoType] || d.photoType) + (d.photoFallback ? ' (실패 시 KBO 공식 사진으로 자동 대체)' : '') + (d.photoNote ? ' — ' + esc(d.photoNote) : '') + '</div>'
       + '</div></div>' + stats;
     if (have) {
       var instances = save.roster.filter(function (c) { return c.card === uid; });
@@ -2571,9 +2623,11 @@
     var lg = save.league;
     var mySide = sim.homeId === save.teamId ? 'home' : 'away';
     var win = sim.winnerId === save.teamId, draw = sim.draw;
+    // v1.2.2 — 승패 하이라이트는 '내 팀 승리 여부'가 아니라 양 팀 점수로 판정 (원정 승리 시 진 팀(홈)이 골드가 되던 버그 수정)
+    var homeWL = winLoseCls(sim.hs, sim.as), awayWL = winLoseCls(sim.as, sim.hs);
     var label = ctxLabelOf(sim, win, draw);
     var h = '<div class="result-hero"><div class="rh-label">' + label + '</div>'
-      + '<div class="rh-score"><span class="' + (win ? 'rh-win' : 'rh-lose') + '">' + esc(teamShort(sim.homeId)) + ' ' + sim.hs + '</span><small>:</small><span class="' + (!win && !draw ? 'rh-win' : 'rh-lose') + '">' + sim.as + ' ' + esc(teamShort(sim.awayId)) + '</span></div>'
+      + '<div class="rh-score"><span class="rh-' + homeWL + '">' + esc(teamShort(sim.homeId)) + ' ' + sim.hs + '</span><small>:</small><span class="rh-' + awayWL + '">' + sim.as + ' ' + esc(teamShort(sim.awayId)) + '</span></div>'
       + '<div class="rh-teams">' + esc(sim.homeFull) + ' vs ' + esc(sim.awayFull) + ' · ' + sim.plays.length + '개 플레이</div></div>';
     if (sim.mvp) {
       h += '<div class="mvp-banner"><span class="mvp-ico">🏅</span><div>경기 MVP — <b>' + esc(sim.mvp.name) + '</b> (' + esc(sim.mvp.side) + ') · ' + esc(sim.mvp.line) + '</div></div>';
@@ -2868,6 +2922,25 @@
       c.restore();
     }
 
+    // v1.2.2 — 캔버스 이름표: 앞 두 글자 자르기 없이 전체 이름 표시 · 4~5+글자는 글자 크기 자동 축소
+    function drawNameTag(c, x, y, name) {
+      if (!name) return;
+      var txt = String(name);
+      var size = txt.length <= 3 ? 13 : txt.length === 4 ? 11.5 : txt.length === 5 ? 10.5 : 9.5;
+      c.save();
+      c.font = 'bold ' + size + 'px Pretendard, sans-serif';
+      c.textAlign = 'center'; c.textBaseline = 'middle';
+      var tw = (c.measureText ? c.measureText(txt).width : 0) || txt.length * size * 0.9;
+      var w = tw + 10, hh = size + 6;
+      var bx = Math.max(2, Math.min(W - w - 2, x - w / 2)), by = y;
+      c.fillStyle = 'rgba(4, 8, 16, .82)';
+      roundRect(c, bx, by, w, hh, 5); c.fill();
+      c.strokeStyle = 'rgba(255, 255, 255, .4)'; c.lineWidth = 1; roundRect(c, bx, by, w, hh, 5); c.stroke();
+      c.fillStyle = '#fff';
+      c.fillText(txt, bx + w / 2, by + hh / 2 + 0.5);
+      c.restore();
+    }
+
     function lerp(a, b, t) { return a + (b - a) * clamp(t, 0, 1); }
     function ease(t) { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); }
 
@@ -2919,6 +2992,7 @@
       var swing = 0;
       if (active && p && t >= phase1 && t < phase2 + 0.08) swing = Math.sin(clamp((t - phase1) / 0.12, 0, 1) * Math.PI);
       drawMarker(c, batPos[0] - swing * 6, batPos[1], offCol, '타', true);
+      if (p) drawNameTag(c, batPos[0], batPos[1] + 13, p.batter);   // v1.2.2 — 타자 전체 이름
       if (swing > 0.05) {
         c.save(); c.strokeStyle = 'rgba(255,255,255,' + (0.8 * swing) + ')'; c.lineWidth = 3;
         c.beginPath(); c.arc(batPos[0] + 10, batPos[1] - 4, 20, -0.9, 0.9); c.stroke(); c.restore();
@@ -2926,6 +3000,7 @@
 
       // 주자들 (애니메이션)
       var runners = [];
+      var prevNm = nameBases(idx - 1), curNm = nameBases(idx);   // v1.2.2 — 주자 전체 이름표용
       if (p && p.moves && p.moves.length) {
         var froms = {};
         p.moves.forEach(function (m) { froms[m.from] = m; });
@@ -2934,13 +3009,14 @@
             var m = froms[b];
             var a = BASE_POS[b], z = BASE_POS[m.to === 'H' ? 'H' : m.to];
             var tt = ease(clamp((t - 0.44) / 0.42, 0, 1));
-            if (m.to === 'H' && tt >= 1) { runners.push({ x: 360, y: 540, done: true }); return; }
-            if (m.to === 'X') { var tt2 = ease(clamp((t - 0.44) / 0.35, 0, 1)); runners.push({ x: lerp(a[0], BASE_POS.X[0], tt2), y: lerp(a[1], BASE_POS.X[1], tt2), done: false }); return; }
-            runners.push({ x: lerp(a[0], z[0], tt), y: lerp(a[1], z[1], tt) + (m.to === 'H' ? tt * 30 : 0), done: false });
+            var rnm = prevNm[Number(b) - 1] || '';
+            if (m.to === 'H' && tt >= 1) { runners.push({ x: 360, y: 540, done: true, name: rnm }); return; }
+            if (m.to === 'X') { var tt2 = ease(clamp((t - 0.44) / 0.35, 0, 1)); runners.push({ x: lerp(a[0], BASE_POS.X[0], tt2), y: lerp(a[1], BASE_POS.X[1], tt2), done: false, name: rnm }); return; }
+            runners.push({ x: lerp(a[0], z[0], tt), y: lerp(a[1], z[1], tt) + (m.to === 'H' ? tt * 30 : 0), done: false, name: rnm });
           } else if (!p.bases || true) {
             // 이전 상태에서 이 베이스에 있던 주자(안 움직임)
             var prevHas = pPrevBases(p)[b];
-            if (prevHas) runners.push({ x: BASE_POS[b][0], y: BASE_POS[b][1], done: false });
+            if (prevHas) runners.push({ x: BASE_POS[b][0], y: BASE_POS[b][1], done: false, name: prevNm[Number(b) - 1] || '' });
           }
         });
         // 타자 주자
@@ -2948,16 +3024,16 @@
         if (bm) {
           var a0 = BASE_POS['B'], z0 = BASE_POS[bm.to === 'H' ? 'H' : bm.to];
           var tt3 = ease(clamp((t - 0.44) / 0.42, 0, 1));
-          if (bm.to === 'H' && tt3 >= 1) { runners.push({ x: 360, y: 540, done: true }); }
-          else runners.push({ x: lerp(a0[0], z0[0], tt3), y: lerp(a0[1], z0[1], tt3), done: false });
+          if (bm.to === 'H' && tt3 >= 1) { runners.push({ x: 360, y: 540, done: true, name: p.batter || '' }); }
+          else runners.push({ x: lerp(a0[0], z0[0], tt3), y: lerp(a0[1], z0[1], tt3), done: false, name: p.batter || '' });
         }
       } else {
         // 정적 주자
         (state.bases || []).forEach(function (on, i) {
-          if (on) runners.push({ x: BASE_POS[String(i + 1)][0], y: BASE_POS[String(i + 1)][1], done: false });
+          if (on) runners.push({ x: BASE_POS[String(i + 1)][0], y: BASE_POS[String(i + 1)][1], done: false, name: curNm[i] || '' });
         });
       }
-      runners.forEach(function (r) { if (!r.done) drawMarker(c, r.x, r.y, offCol, '주', false); });
+      runners.forEach(function (r) { if (!r.done) { drawMarker(c, r.x, r.y, offCol, '주', false); drawNameTag(c, r.x, r.y + 12, r.name); } });
 
       // 공
       if (active && p) {
@@ -3131,7 +3207,14 @@
       }
       return cur;
     }
-    function shortName(n) { n = String(n || ''); return n.length > 2 ? n.slice(0, 2) : n; }
+    // v1.2.2 — 공격 중인 팀은 은은하게(batting), 경기 종료 후에는 이긴 팀만 골드(win) · 진 팀은 뮤트(lose) · 무는 중립(draw)
+    function sideWL(side, awayScore, homeScore) {
+      return winLoseCls(side === 'away' ? awayScore : homeScore, side === 'away' ? homeScore : awayScore);
+    }
+    function sideStateCls(side, half, awayScore, homeScore) {
+      if (finished) return ' ' + sideWL(side, awayScore, homeScore);
+      return (half === 'T' ? 'away' : 'home') === side ? ' batting' : '';
+    }
 
     function renderScoreboard(p) {
       if (!sim) return;
@@ -3148,13 +3231,13 @@
         ? '<span class="bs-final">경기 종료</span>'
         : '<span class="bs-inn"><span class="bs-arrow">' + (half === 'T' ? '▲' : '▼') + '</span><b>' + inn + '회</b></span>';
       byId('liveScoreboard').innerHTML = '<div class="bs-bar">'
-        + '<div class="bs-side away" style="--tcol:' + sim.awayColor + '">'
+        + '<div class="bs-side away' + sideStateCls('away', half, awayScore, homeScore) + '" style="--tcol:' + sim.awayColor + '">'
         + '<span class="bs-cbar"></span>'
         + '<div class="bs-tinfo"><span class="bs-abbr">' + esc(sim.awayName) + '</span><span class="bs-rhe">R ' + awayScore + ' · H ' + ah + ' · E ' + ae + '</span></div>'
         + '<span class="bs-score">' + awayScore + '</span>'
         + '</div>'
         + '<div class="bs-center">' + innBadge + '<span class="bs-tag">KBO 중계</span></div>'
-        + '<div class="bs-side home" style="--tcol:' + sim.homeColor + '">'
+        + '<div class="bs-side home' + sideStateCls('home', half, awayScore, homeScore) + '" style="--tcol:' + sim.homeColor + '">'
         + '<span class="bs-score">' + homeScore + '</span>'
         + '<div class="bs-tinfo right"><span class="bs-abbr">' + esc(sim.homeName) + '</span><span class="bs-rhe">R ' + homeScore + ' · H ' + hh + ' · E ' + he + '</span></div>'
         + '<span class="bs-cbar"></span>'
@@ -3177,7 +3260,9 @@
         var totR = side === 'away' ? awayScore : homeScore;
         var totH = side === 'away' ? ah : hh;
         var totE = side === 'away' ? ae : he;
-        h += '<tr class="ls-' + side + '"><td class="ls-teamcell"><i class="ls-dot" style="background:' + (side === 'away' ? sim.awayColor : sim.homeColor) + '"></i>' + esc(side === 'away' ? sim.awayName : sim.homeName) + '</td>';
+        // v1.2.2 — 종료 후 라인스코어 행도 승리팀만 골드, 진 팀은 뮤트
+        var rowWL = finished ? ' ' + sideWL(side, awayScore, homeScore) : '';
+        h += '<tr class="ls-' + side + rowWL + '"><td class="ls-teamcell"><i class="ls-dot" style="background:' + (side === 'away' ? sim.awayColor : sim.homeColor) + '"></i>' + esc(side === 'away' ? sim.awayName : sim.homeName) + '</td>';
         for (i = 1; i <= maxInn; i++) {
           var val = '';
           if (i <= arr.length) val = arr[i - 1];
@@ -3208,9 +3293,9 @@
         + '<span class="ld-base b3' + (bs[2] ? ' on' : '') + '"></span>'
         + '<span class="ld-base b1' + (bs[0] ? ' on' : '') + '"></span>'
         + '<span class="ld-home"></span>'
-        + (bs[1] && nmB[1] ? '<span class="ld-nm n2">' + esc(shortName(nmB[1])) + '</span>' : '')
-        + (bs[2] && nmB[2] ? '<span class="ld-nm n3">' + esc(shortName(nmB[2])) + '</span>' : '')
-        + (bs[0] && nmB[0] ? '<span class="ld-nm n1">' + esc(shortName(nmB[0])) + '</span>' : '')
+        + (bs[1] && nmB[1] ? '<span class="ld-nm n2 ' + nameLenCls(nmB[1]) + '">' + esc(nmB[1]) + '</span>' : '')
+        + (bs[2] && nmB[2] ? '<span class="ld-nm n3 ' + nameLenCls(nmB[2]) + '">' + esc(nmB[2]) + '</span>' : '')
+        + (bs[0] && nmB[0] ? '<span class="ld-nm n1 ' + nameLenCls(nmB[0]) + '">' + esc(nmB[0]) + '</span>' : '')
         + '</div>';
 
       // ---- 투수 vs 타자 매치업 스트립 ----
@@ -3230,14 +3315,14 @@
           }
           if (q.pitcher === lastP.pitcher) pc += pitchesInPlay(q);
         }
-        mu.innerHTML = '<div class="mu-side pit"><div class="mu-line"><span class="mu-tag">투수</span><b class="mu-name">' + esc(lastP.pitcher || '-') + '</b></div><span class="mu-meta">' + pc + '구 · OVR ' + pitOvr + '</span></div>'
+        mu.innerHTML = '<div class="mu-side pit"><div class="mu-line"><span class="mu-tag">투수</span><b class="mu-name ' + nameLenCls(lastP.pitcher || '-') + '">' + esc(lastP.pitcher || '-') + '</b></div><span class="mu-meta">' + pc + '구 · OVR ' + pitOvr + '</span></div>'
           + '<div class="mu-vs">VS</div>'
-          + '<div class="mu-side bat"><div class="mu-line"><b class="mu-name">' + esc(lastP.batter || '-') + '</b><span class="mu-tag">타자</span></div><span class="mu-meta">오늘 ' + ab + '타수 ' + hitsToday + '안타 · OVR ' + batOvr + '</span></div>';
+          + '<div class="mu-side bat"><div class="mu-line"><b class="mu-name ' + nameLenCls(lastP.batter || '-') + '">' + esc(lastP.batter || '-') + '</b><span class="mu-tag">타자</span></div><span class="mu-meta">오늘 ' + ab + '타수 ' + hitsToday + '안타 · OVR ' + batOvr + '</span></div>';
       } else {
         var homeP = (sim.box.home.pitchers || [])[0] || {}, awayB = (sim.box.away.batters || [])[0] || {};
-        mu.innerHTML = '<div class="mu-side pit"><div class="mu-line"><span class="mu-tag">투수</span><b class="mu-name">' + esc(homeP.name || '-') + '</b></div><span class="mu-meta">0구 · OVR ' + (homeP.ovr || 0) + '</span></div>'
+        mu.innerHTML = '<div class="mu-side pit"><div class="mu-line"><span class="mu-tag">투수</span><b class="mu-name ' + nameLenCls(homeP.name || '-') + '">' + esc(homeP.name || '-') + '</b></div><span class="mu-meta">0구 · OVR ' + (homeP.ovr || 0) + '</span></div>'
           + '<div class="mu-vs">VS</div>'
-          + '<div class="mu-side bat"><div class="mu-line"><b class="mu-name">' + esc(awayB.name || '-') + '</b><span class="mu-tag">타자</span></div><span class="mu-meta">오늘 0타수 0안타 · OVR ' + (awayB.ovr || 0) + '</span></div>';
+          + '<div class="mu-side bat"><div class="mu-line"><b class="mu-name ' + nameLenCls(awayB.name || '-') + '">' + esc(awayB.name || '-') + '</b><span class="mu-tag">타자</span></div><span class="mu-meta">오늘 0타수 0안타 · OVR ' + (awayB.ovr || 0) + '</span></div>';
       }
     }
     function sumArr(a) { return a.reduce(function (x, y) { return x + y; }, 0); }
@@ -3522,6 +3607,22 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();
 
+  // v1.2.2 — 카드/라인업 사진 로드 실패 처리: 1차로 기존 KBO 공식 사진(data-fb), 그것도 실패하면 폴백 이름(noimg)
+  global.__kboPhotoErr = function (img) {
+    if (!img) return;
+    var fb = img.getAttribute && img.getAttribute('data-fb');
+    if (fb) {
+      img.removeAttribute('data-fb');
+      img.setAttribute('src', fb);
+      return;
+    }
+    var art = img.parentNode;          // .c-art 또는 .s-mini
+    var box = art && art.parentNode;   // .card (또는 .slot)
+    if (box && box.classList && box.classList.add) box.classList.add('noimg');
+    if (art && art.removeChild) art.removeChild(img);
+    else if (img.remove) img.remove();
+  };
+
   // 외부 검증/디버그용
   global.KBOLegend = {
     version: VERSION,
@@ -3533,7 +3634,10 @@
     enhance: actEnhance, limitBreak: actLimitBreak, nationalCall: actNationalCall,
     ui: function () { return ui; }, render: render, setTab: setTab, openPage: openPage, renderPage: renderPage,
     openCardModal: openCardModal, openSlotPicker: openSlotPicker, showDexCard: showDexCard, live: Live,
-    reset: function () { try { localStorage.removeItem(SAVE_KEY); } catch (e) {} location.reload(); }
+    reset: function () { try { localStorage.removeItem(SAVE_KEY); } catch (e) {} location.reload(); },
+    // v1.2.2 검증용
+    nameLenCls: nameLenCls, winLoseCls: winLoseCls, photoImgHtml: photoImgHtml, showResultModal: showResultModal,
+    actionPhotos: function () { return ACTION_PHOTOS; }
   };
 
 })(window);

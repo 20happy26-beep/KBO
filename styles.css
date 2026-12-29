@@ -253,6 +253,26 @@ b { font-weight: 800; }
   linear-gradient(160deg, var(--tc, #22304a), #070b14 90%); }
 .card.noimg .c-fb, .card[data-fb="1"] .c-fb { display: flex; }
 .c-fb-initial { font-size: 30px; font-weight: 900; color: rgba(255, 255, 255, .9); text-shadow: 0 2px 8px rgba(0, 0, 0, .6); letter-spacing: -.04em; white-space: nowrap; line-height: 1.05; text-align: center; max-width: 100%; }
+/* v1.2.2 — 이름 길이 헬퍼(len-2~len-6): 3글자는 기본, 4~5+글자는 글자 크기 자동 축소 (잘림·줄바꿈 없음) */
+.c-fb-initial.len-2 { font-size: 30px; }
+.c-fb-initial.len-3 { font-size: 24px; }
+.c-fb-initial.len-4 { font-size: 19px; }
+.c-fb-initial.len-5 { font-size: 15px; }
+.c-fb-initial.len-6 { font-size: 13px; }
+.card.mini .c-fb-initial.len-2 { font-size: 20px; }
+.card.mini .c-fb-initial.len-3 { font-size: 16px; }
+.card.mini .c-fb-initial.len-4 { font-size: 12.5px; }
+.card.mini .c-fb-initial.len-5 { font-size: 10px; }
+.card.mini .c-fb-initial.len-6 { font-size: 8.5px; }
+.c-name.len-4 { font-size: 11.5px; }
+.c-name.len-5 { font-size: 10.5px; letter-spacing: -.04em; }
+.c-name.len-6 { font-size: 9.5px; letter-spacing: -.05em; }
+.card.mini .c-name.len-4 { font-size: 9.5px; }
+.card.mini .c-name.len-5 { font-size: 8.8px; }
+.card.mini .c-name.len-6 { font-size: 8px; }
+.mu-name.len-4 { font-size: 11px; }
+.mu-name.len-5 { font-size: 10px; }
+.mu-name.len-6 { font-size: 9px; }
 .c-fb-num { font-size: 10px; font-weight: 800; color: rgba(255, 255, 255, .65); }
 .card .c-shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(4, 7, 14, .58) 0%, rgba(4, 7, 14, 0) 26%, rgba(4, 7, 14, 0) 52%, rgba(4, 7, 14, .88) 100%); pointer-events: none; }
 .card .c-shine { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(115deg, transparent 30%, rgba(255, 255, 255, .16) 46%, transparent 60%); background-size: 250% 250%; animation: cardShine 3.6s linear infinite; opacity: .55; }
@@ -353,8 +373,14 @@ b { font-weight: 800; }
 .slot .s-tag b { display: block; font-size: 12px; font-weight: 900; color: var(--gold); }
 .slot .s-tag small { font-size: 9.5px; color: var(--muted); }
 .slot .s-mini { width: 30px; height: 42px; border-radius: 7px; overflow: hidden; position: relative; flex-shrink: 0; border: 1px solid var(--frame, #4a5872); background: linear-gradient(160deg, var(--tc, #22304a), #0a0e18); }
-.slot .s-mini img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 20%; }
-.slot .s-mini .s-fb { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 900; color: rgba(255, 255, 255, .8); }
+.slot .s-mini img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 20%; position: absolute; inset: 0; z-index: 1; }
+.slot .s-mini .s-fb { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 900; color: rgba(255, 255, 255, .8); line-height: 1; text-align: center; letter-spacing: -.04em; white-space: nowrap; }
+/* v1.2.2 — 라인업 미니 사진 폴백도 앞 한 글자 대신 전체 이름 + 길이별 축소 */
+.slot .s-mini .s-fb.len-2 { font-size: 12px; }
+.slot .s-mini .s-fb.len-3 { font-size: 9px; }
+.slot .s-mini .s-fb.len-4 { font-size: 7px; }
+.slot .s-mini .s-fb.len-5 { font-size: 5.8px; }
+.slot .s-mini .s-fb.len-6 { font-size: 5px; }
 .slot .s-main { flex: 1; min-width: 0; }
 .slot .s-name { font-size: 13px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .slot .s-sub { font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -514,6 +540,7 @@ b { font-weight: 800; }
 .rh-teams { font-size: 12px; color: var(--muted); font-weight: 700; }
 .rh-win { color: var(--gold); }
 .rh-lose { color: var(--muted); }
+.rh-draw { color: #e6edf7; }
 .box-tbl { width: 100%; border-collapse: collapse; font-size: 11.5px; margin-top: 6px; }
 .box-tbl th { font-size: 10px; color: var(--muted); padding: 3px 2px; border-bottom: 1px solid var(--line2); }
 .box-tbl td { padding: 4px 2px; text-align: center; border-bottom: 1px solid var(--line); }
@@ -627,6 +654,21 @@ b { font-weight: 800; }
 .bs-arrow { font-size: 10px; }
 .bs-tag { font-size: 8px; letter-spacing: .14em; color: var(--muted); font-weight: 800; }
 .bs-final { font-size: 11px; font-weight: 900; color: #ffb83d; }
+/* v1.2.2 — 경기 중에는 공격 중인 팀만 은은하게(batting), 종료 후에는 이긴 팀만 골드(win) · 진 팀은 뮤트(lose) · 무는 중립(draw) */
+.bs-side.batting { background: linear-gradient(180deg, rgba(255, 255, 255, .12), rgba(255, 255, 255, .02) 70%); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16); }
+.bs-side.win { background: linear-gradient(180deg, rgba(255, 184, 61, .32), rgba(255, 184, 61, .05) 78%); box-shadow: inset 0 0 0 1px rgba(255, 184, 61, .65), inset 0 0 20px rgba(255, 184, 61, .22); }
+.bs-side.win .bs-abbr { color: #ffe6b3; }
+.bs-side.win .bs-rhe { color: #ffd98a; }
+.bs-side.win .bs-score { color: #ffd45c; text-shadow: 0 0 18px rgba(255, 184, 61, .8), 0 2px 10px rgba(0, 0, 0, .7); }
+.bs-side.lose .bs-abbr, .bs-side.lose .bs-score { color: #9aa5b5; }
+.bs-side.lose .bs-score { text-shadow: none; }
+.bs-side.lose .bs-rhe { color: #7f8a9c; }
+.bs-side.draw .bs-score { color: #e6edf7; }
+.ls-tbl tr.win .ls-teamcell { color: #ffd98a; }
+.ls-tbl tr.win .ls-rhecell b { color: var(--gold); }
+.ls-tbl tr.lose td, .ls-tbl tr.lose .ls-teamcell { color: #9aa5b5; }
+.ls-tbl tr.lose .ls-rhecell b { color: #9aa5b5; }
+.ls-tbl tr.draw .ls-rhecell b { color: #e6edf7; }
 
 .live-strip { display: block; overflow-x: auto; scrollbar-width: none; padding: 0; }
 .live-strip::-webkit-scrollbar { display: none; }
@@ -681,6 +723,12 @@ b { font-weight: 800; }
 .ld-nm.n2 { left: 50%; transform: translateX(-50%); top: 0; }
 .ld-nm.n1 { right: 2px; bottom: 38px; }
 .ld-nm.n3 { left: 2px; bottom: 38px; }
+/* v1.2.2 — 이름 길이별 글자 크기 (3글자 기본 · 4~5+글자는 줄여서 전체 이름 표시) */
+.ld-nm.len-2 { font-size: 8.5px; }
+.ld-nm.len-3 { font-size: 8px; }
+.ld-nm.len-4 { font-size: 7px; }
+.ld-nm.len-5 { font-size: 6.2px; letter-spacing: -.03em; }
+.ld-nm.len-6 { font-size: 5.6px; letter-spacing: -.04em; }
 
 .live-pitch { position: absolute; left: 50%; top: 8px; transform: translateX(-50%); z-index: 4; display: flex; align-items: baseline; gap: 3px; background: rgba(3, 6, 12, .82); border: 1px solid rgba(120, 170, 255, .45); border-radius: 999px; padding: 3px 10px; font-size: 11px; font-weight: 800; opacity: 0; transition: opacity .2s; white-space: nowrap; }
 .live-pitch.show { opacity: 1; }
