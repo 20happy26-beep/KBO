@@ -1,5 +1,5 @@
 /* =====================================================================
-   KBO경영 - 더 레전드 — v1.2.0
+   KBO경영 - 더 레전드 — v1.2.1
    1982~2026 시즌별 카드 감독 시뮬레이션 (vanilla JS, no build step)
    데이터: data/teams.json, data/players.json
    저장: localStorage 'kbo_legend_save_v1'
@@ -10,19 +10,20 @@
   /* ------------------------------------------------------------------
      1. 상수 / 확률표 / 비용표
      ------------------------------------------------------------------ */
-  var VERSION = 'v1.2.0';
+  var VERSION = 'v1.2.1';
   var SAVE_KEY = 'kbo_legend_save_v1';
 
   var STAR_COEF = [0.70, 0.78, 0.86, 0.93, 1.00];        // ★1~★5 능력치 계수
 
   // 카드 종류 — 정확히 6종 (레전드 등급 없음)
+  // v1.2.1: 모든 카드는 성급 고정(fixed star) — 라이브도 (시즌, 선수)마다 ★1~★5가 각각 별도 카드! (승급 없음)
   var CARD_TYPES = {
-    live:      { name: '라이브',    tag: 'LIVE',         coef: 1.00, cls: 't-live',      starRange: [1, 5], protect: 3,  desc: '★1~★5 · 훈련·강화 가능' },
-    impact:    { name: '임팩트',    tag: 'IMPACT',       coef: 1.04, cls: 't-impact',    starRange: [4, 4], protect: 3,  desc: '★4 · 시즌별 임팩트 카드' },
-    signature: { name: '시그니처',  tag: 'SIGNATURE',    coef: 1.08, cls: 't-signature', starRange: [5, 5], protect: 3,  desc: '★5 · 프랜차이즈 스타 / 커리어 하이라이트' },
-    gg:        { name: '골든글러브', tag: 'GOLDEN GLOVE', coef: 1.05, cls: 't-gg',        starRange: [5, 5], protect: 3,  desc: '★5 · 골든글러브 수상 시즌' },
-    allstar:   { name: '올스타',    tag: 'ALL-STAR',     coef: 1.05, cls: 't-allstar',   starRange: [5, 5], protect: 99, desc: '★5 · 올스타전 MVP · 강화 완전 보호' },
-    national:  { name: '국가대표',  tag: 'NATIONAL',     coef: 1.07, cls: 't-national',  starRange: [5, 5], protect: 3,  desc: '★5 · 태극마크 · 국가대표 소집으로 획득' }
+    live:      { name: '라이브',    tag: 'LIVE',         coef: 1.00, cls: 't-live',      protect: 3,  desc: '★1~★5 각각 별도 카드 · 성급 고정 · 훈련·강화 가능' },
+    impact:    { name: '임팩트',    tag: 'IMPACT',       coef: 1.04, cls: 't-impact',    protect: 3,  desc: '★4 · 시즌별 임팩트 카드' },
+    signature: { name: '시그니처',  tag: 'SIGNATURE',    coef: 1.08, cls: 't-signature', protect: 3,  desc: '★5 · 프랜차이즈 스타 / 커리어 하이라이트' },
+    gg:        { name: '골든글러브', tag: 'GOLDEN GLOVE', coef: 1.05, cls: 't-gg',        protect: 3,  desc: '★5 · 골든글러브 수상 시즌' },
+    allstar:   { name: '올스타',    tag: 'ALL-STAR',     coef: 1.05, cls: 't-allstar',   protect: 99, desc: '★5 · 올스타전 MVP · 강화 완전 보호' },
+    national:  { name: '국가대표',  tag: 'NATIONAL',     coef: 1.07, cls: 't-national',  protect: 3,  desc: '★5 · 태극마크 · 국가대표 소집으로 획득' }
   };
   var TYPE_ORDER = ['live', 'impact', 'signature', 'gg', 'allstar', 'national'];
   var POS_ORDER = ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH'];
@@ -93,6 +94,17 @@
   // 패치노트
   var PATCH_NOTES = [
     {
+      version: 'v1.2.1', date: '2026-12-29', title: '라이브 카드 성급별 분리 — ★1~★5 각각 별도 카드! (총 5,344장)',
+      items: [
+        '🃏 <b>라이브 카드 성급 분리</b> — 1982~2026 <b>798명</b>의 (시즌, 선수)마다 <b>★1 · ★2 · ★3 · ★4 · ★5 각각 별도 카드</b>로! (798 × 5 = <b>3,990장</b>) 성급 승급은 없고, 카드마다 성급·능력치가 그 성급에 맞게 <b>고정</b>됩니다.',
+        '⚡ <b>총 카드 5,344장</b> — 라이브 3,990 · 임팩트 798 · 시그니처 106 · 골든글러브 353 · 올스타 20 · 국가대표 77.',
+        '🎯 <b>스카우트</b> — 라이브는 3,990종, 시즌 무작위는 2026 제외 3,035종에서 <b>★1 40% · ★2 25% · ★3 18% · ★4 11% · ★5 6%</b> 확률로 성급을 먼저 뽑고, 그 성급의 카드를 지급합니다. 임팩트(798종 · ★4)·골든글러브(353종 · ★5)는 그대로!',
+        '📚 <b>도감</b> — <b>성급 필터</b>(전체 · ★1 · ★2 · ★3 · ★4 · ★5) 추가! 라이브 카드는 정확한 단일 성급(예: ★3)으로 표시되고, 종류별 수집 수는 라이브 <b>/3,990</b>까지 정확히 집계됩니다. 120장씩 더 보기 페이징 유지.',
+        '🔁 <b>기존 저장 자동 호환</b> — 이전 버전에서 저장한 라이브 카드는 같은 선수의 해당 성급 카드(예: ★3 → -s3)로 자동 이동하며, 선수단·도감 어느 쪽도 잃지 않습니다.',
+        '🖼 <b>사진 없는 선수 폴백 포트레이트</b> — 두 글자(예: 유한) 대신 <b>전체 이름</b>(예: 유한준)으로 표시하고, 이름이 길면 글자 크기를 자동으로 줄입니다.'
+      ]
+    },
+    {
       version: 'v1.2.0', date: '2026-12-29', title: '홈 화면 개편 · 5탭 내비게이션 · KBO 중계 스코어보드!',
       items: [
         '🏠 <b>홈 화면 개편</b> — 왼쪽 위 팀명·순위·<b>평균 OVR</b>, 오른쪽 위 <b>이벤트 · 업적 · 출석체크</b> 버튼, 가운데 팀 에이스 카드가 빛나는 야구장 무대, 아래 <b>스카우트</b> 버튼과 빨간 <b>플레이</b> 버튼(다음 상대 표시)!',
@@ -131,7 +143,12 @@
   function byId(id) { return document.getElementById(id); }
   function clamp(v, lo, hi) { v = Number(v); if (isNaN(v)) v = lo; return Math.max(lo, Math.min(hi, v)); }
   function r1(v) { return Math.round(v * 10) / 10; }
-  function fmtInt(n) { return Math.round(Number(n) || 0).toLocaleString('ko-KR'); }
+  function fmtInt(n) {
+    // Intl 로캘 지원과 무관하게 항상 천 단위 콤마 (예: 3,990 / 5,344)
+    var v = Math.round(Number(n) || 0), neg = v < 0;
+    var str = String(Math.abs(v)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    return (neg ? '-' : '') + str;
+  }
   function fmtWon(n) {
     n = Number(n) || 0;
     if (n >= 100000000) { var eok = n / 100000000; return '₩' + (Math.round(eok * 10) / 10).toLocaleString('ko-KR') + '억'; }
@@ -150,7 +167,8 @@
      ------------------------------------------------------------------ */
   var DATA = {
     teams: [], teamById: {}, cards: [], cardByUid: {}, byType: { live: [], impact: [], signature: [], gg: [], allstar: [], national: [] },
-    live2026ByTeam: {}, livePast: [], nationalByName: {}, allByName: {}, years: [], aiBase: {}, counts: {}
+    liveByStar: { 1: [], 2: [], 3: [], 4: [], 5: [] }, livePast: [], livePastByStar: { 1: [], 2: [], 3: [], 4: [], 5: [] },
+    liveSeedStar: {}, live2026ByTeam: {}, ai2026ByTeam: {}, nationalByName: {}, allByName: {}, years: [], aiBase: {}, counts: {}
   };
 
   function initData(teamsJson, playersJson) {
@@ -160,34 +178,62 @@
     DATA.cards = [];
     DATA.cardByUid = {};
     DATA.byType = { live: [], impact: [], signature: [], gg: [], allstar: [], national: [] };
-    DATA.live2026ByTeam = {}; DATA.livePast = []; DATA.nationalByName = {}; DATA.allByName = {};
-    // v1.1.0 카드 전개 — players.json 의 compact seed(base) 798개에서
-    // 모든 (시즌, 선수)마다 라이브 1장 + 임팩트 1장을 생성한다.
+    DATA.liveByStar = { 1: [], 2: [], 3: [], 4: [], 5: [] };
+    DATA.livePast = []; DATA.livePastByStar = { 1: [], 2: [], 3: [], 4: [], 5: [] };
+    DATA.liveSeedStar = {}; DATA.live2026ByTeam = {}; DATA.ai2026ByTeam = {}; DATA.nationalByName = {}; DATA.allByName = {};
+    // v1.2.1 카드 전개 — players.json 의 compact seed(base) 798개에서
+    // 모든 (시즌, 선수)마다 라이브 ★1~★5 각각 별도 카드 5장(성급 고정 · 승급 없음) + 임팩트 1장을 생성한다.
     // base[i] = [year, teamId, name, pos, role, pid, kboId, photo, photoType, ovr, baseStar, desc, note, statsArr]
     var extras = (playersJson && playersJson.cards) || [];
     var extraByUid = {};
     for (i = 0; i < extras.length; i++) extraByUid[extras[i].uid] = extras[i];
     var seeds = (playersJson && playersJson.base) || [];
     var out = [], usedExtra = {};
+    function seedStats(seed) {
+      var role = seed[4] === 'P' ? 'P' : 'B';
+      var keys = role === 'P' ? P_KEYS : B_KEYS;
+      var st = {};
+      for (var s = 0; s < keys.length; s++) st[keys[s]] = seed[13][s];
+      return st;
+    }
+    function starOvr(stats, role, star) {
+      // cardCalc 와 같은 방식: 능력치에 성급 계수를 곱해 반올림한 뒤 가중 평균
+      var keys = role === 'P' ? P_KEYS : B_KEYS, w = role === 'P' ? P_WEIGHT : B_WEIGHT, mult = STAR_COEF[star - 1], sum = 0;
+      for (var s = 0; s < keys.length; s++) sum += r1((stats[keys[s]] || 40) * mult) * w[keys[s]];
+      return Math.round(sum);
+    }
+    function makeLiveCard(seed, star) {
+      var tid = seed[1], yr = seed[0], name = seed[2];
+      var uid = 'live-' + tid + '-' + yr + '-' + seed[5] + '-s' + star;
+      var role = seed[4] === 'P' ? 'P' : 'B';
+      var stats = seedStats(seed);
+      var tm = DATA.teamById[tid];
+      return {
+        uid: uid, name: name, teamId: tid, teamName: tm ? tm.name : tid, year: yr, pos: seed[3], role: role,
+        cardType: 'live', star: star, fixedStar: true, ovr: starOvr(stats, role, star), baseOvr: seed[9], stats: stats,
+        kboId: seed[6] || '', photo: seed[7] || '', photoType: seed[8] || 'fallback',
+        desc: seed[11] || (yr + '시즌'), note: seed[12] || ''
+      };
+    }
     function makeSeedCard(seed, type) {
       var tid = seed[1], yr = seed[0], name = seed[2];
       var uid = type + '-' + tid + '-' + yr + '-' + seed[5];
       if (extraByUid[uid]) { usedExtra[uid] = 1; return extraByUid[uid]; }
       var role = seed[4] === 'P' ? 'P' : 'B';
-      var keys = role === 'P' ? P_KEYS : B_KEYS;
-      var stats = {};
-      for (var s = 0; s < keys.length; s++) stats[keys[s]] = seed[13][s];
+      var stats = seedStats(seed);
       var tm = DATA.teamById[tid];
       var card = {
         uid: uid, name: name, teamId: tid, teamName: tm ? tm.name : tid, year: yr, pos: seed[3], role: role,
-        cardType: type, star: type === 'impact' ? 4 : seed[10], ovr: seed[9], stats: stats,
+        cardType: type, star: 4, ovr: seed[9], stats: stats,
         kboId: seed[6] || '', photo: seed[7] || '', photoType: seed[8] || 'fallback',
-        desc: type === 'impact' ? (yr + '시즌 임팩트 카드 — ' + name) : (seed[11] || (yr + '시즌')),
-        note: seed[12] || ''
+        desc: (yr + '시즌 임팩트 카드 — ' + name), note: seed[12] || ''
       };
       return card;
     }
-    for (i = 0; i < seeds.length; i++) out.push(makeSeedCard(seeds[i], 'live'));
+    for (i = 0; i < seeds.length; i++) {
+      DATA.liveSeedStar['live-' + seeds[i][1] + '-' + seeds[i][0] + '-' + seeds[i][5]] = seeds[i][10] || 1;
+      for (var st = 1; st <= 5; st++) out.push(makeLiveCard(seeds[i], st));
+    }
     for (i = 0; i < seeds.length; i++) out.push(makeSeedCard(seeds[i], 'impact'));
     for (i = 0; i < extras.length; i++) if (!usedExtra[extras[i].uid]) out.push(extras[i]);
     DATA.cards = out;
@@ -199,21 +245,30 @@
       DATA.byType[c.cardType].push(c);
       if (!DATA.allByName[c.name]) DATA.allByName[c.name] = [];
       DATA.allByName[c.name].push(c);
-      if (c.cardType === 'live' && c.year === 2026) {
-        if (!DATA.live2026ByTeam[c.teamId]) DATA.live2026ByTeam[c.teamId] = [];
-        DATA.live2026ByTeam[c.teamId].push(c);
-      } else if (c.cardType === 'live') {
-        DATA.livePast.push(c);
+      if (c.cardType === 'live') {
+        DATA.liveByStar[c.star].push(c);
+        if (c.year === 2026) {
+          if (c.star === 1) {   // 온보딩 지급용 — 2026 라이브 ★1
+            if (!DATA.live2026ByTeam[c.teamId]) DATA.live2026ByTeam[c.teamId] = [];
+            DATA.live2026ByTeam[c.teamId].push(c);
+          } else if (c.star === 5) {   // AI 기준 전력·AI 라인업용 — 2026 라이브 ★5
+            if (!DATA.ai2026ByTeam[c.teamId]) DATA.ai2026ByTeam[c.teamId] = [];
+            DATA.ai2026ByTeam[c.teamId].push(c);
+          }
+        } else {
+          DATA.livePast.push(c);
+          DATA.livePastByStar[c.star].push(c);
+        }
       }
       if (c.cardType === 'national') {
         if (!DATA.nationalByName[c.name]) DATA.nationalByName[c.name] = [];
         DATA.nationalByName[c.name].push(c);
       }
     }
-    // AI 팀 기준 전력 (2026 라이브 카드 평균 OVR)
+    // AI 팀 기준 전력 (2026 라이브 ★5 카드 평균 OVR — v1.1.0 의 기본 OVR 평균과 동일)
     for (i = 0; i < DATA.teams.length; i++) {
       var tid = DATA.teams[i].id;
-      var list = DATA.live2026ByTeam[tid] || [];
+      var list = DATA.ai2026ByTeam[tid] || [];
       var sum = 0; for (var j = 0; j < list.length; j++) sum += list[j].ovr;
       DATA.aiBase[tid] = list.length ? sum / list.length : 60;
     }
@@ -231,7 +286,7 @@
      4. 저장
      ------------------------------------------------------------------ */
   var save = null;
-  var ui = { tab: 'home', roster: { role: 'all', type: 'all', team: 'all' }, league: { sub: 'stand', myOnly: false }, dex: { type: 'all', team: 'all', year: 'all', limit: 120 }, mgmt: { sub: 'dex' }, modal: null, page: null, ob: { step: 1, manager: '', teamId: null, rep: null } };
+  var ui = { tab: 'home', roster: { role: 'all', type: 'all', team: 'all' }, league: { sub: 'stand', myOnly: false }, dex: { type: 'all', team: 'all', year: 'all', star: 'all', limit: 120 }, mgmt: { sub: 'dex' }, modal: null, page: null, ob: { step: 1, manager: '', teamId: null, rep: null } };
 
   function defaultRes() { return { pt: 20000, cash: 40000000, tc: 6, hc: 4, lb: 2, tk: 1 }; }
 
@@ -269,11 +324,37 @@
       if (!raw) return null;
       var s = JSON.parse(raw);
       if (!s || !s.teamId || !DATA.teamById[s.teamId]) return null;
-      // sanity
+      // v1.2.1 저장 마이그레이션 — 이전 버전의 라이브 카드(live-{team}-{year}-{pid})를
+      // 같은 선수의 해당 성급 카드(live-...-s{star})로 옮긴다. (성급 고정 · 승급 없음 · 잃는 카드 0장)
+      var oldLiveRe = /^live-([a-z]+)-(\d{4})-([0-9A-Za-z]+)$/;
+      var oldStars = {};   // 옛 라이브 UID → { 성급: true }
+      (s.roster || []).forEach(function (c) {
+        if (!c || !c.card) return;
+        if (!DATA.cardByUid[c.card] && oldLiveRe.test(c.card)) {
+          var st0 = clamp(parseInt(c.star, 10) || 1, 1, 5);
+          var nu = c.card + '-s' + st0;
+          if (DATA.cardByUid[nu]) {
+            if (!oldStars[c.card]) oldStars[c.card] = {};
+            oldStars[c.card][st0] = true;
+            c.card = nu; c.star = st0;
+          }
+        }
+      });
+      // 도감 키도 같은 규칙으로 이동 (로스터에 남은 성급이 있으면 그 성급들로, 없으면 예전 기본 성급으로)
+      var dex0 = s.dex || {}, dex1 = {};
+      Object.keys(dex0).forEach(function (k) {
+        if (DATA.cardByUid[k]) { dex1[k] = true; return; }
+        if (oldLiveRe.test(k)) {
+          var stars0 = oldStars[k] ? Object.keys(oldStars[k]) : [String(DATA.liveSeedStar[k] || 1)];
+          for (var z = 0; z < stars0.length; z++) { var nk = k + '-s' + stars0[z]; if (DATA.cardByUid[nk]) dex1[nk] = true; }
+        }
+      });
+      s.dex = dex1;
       s.res = s.res || defaultRes();
       ['pt', 'cash', 'tc', 'hc', 'lb', 'tk'].forEach(function (k) { if (typeof s.res[k] !== 'number' || isNaN(s.res[k])) s.res[k] = defaultRes()[k]; });
       s.roster = (s.roster || []).filter(function (c) { return c && DATA.cardByUid[c.card]; });
-      s.dex = s.dex || {};
+      // v1.2.1 — 모든 카드 성급은 데이터 카드의 고정 성급으로 맞춘다
+      s.roster.forEach(function (c) { c.star = DATA.cardByUid[c.card].star; s.dex[c.card] = true; });
       s.lineup = s.lineup || { batters: [null, null, null, null, null, null, null, null, null], sp: [null, null, null, null, null], rp: [null, null] };
       if (!s.lineup.batters || s.lineup.batters.length !== 9) s.lineup.batters = [null, null, null, null, null, null, null, null, null];
       if (!s.lineup.sp || s.lineup.sp.length !== 5) s.lineup.sp = [null, null, null, null, null];
@@ -303,9 +384,8 @@
   function addCard(cardUid, star, silentDex) {
     var d = DATA.cardByUid[cardUid];
     if (!d || !save) return null;
-    var lo = CARD_TYPES[d.cardType].starRange[0], hi = CARD_TYPES[d.cardType].starRange[1];
-    star = clamp(star || d.star, lo, hi);
-    var card = { uid: 'c' + (save.nextUid++), card: cardUid, star: star, lv: 0, exp: 0, enh: 0, enhAlloc: [], trainAlloc: [], limitLv: 0, failStreak: 0 };
+    // v1.2.1 — 모든 카드 성급 고정 (라이브도 카드별 ★1~★5 별도 카드 · 승급 없음)
+    var card = { uid: 'c' + (save.nextUid++), card: cardUid, star: d.star, lv: 0, exp: 0, enh: 0, enhAlloc: [], trainAlloc: [], limitLv: 0, failStreak: 0 };
     save.roster.push(card);
     save.dex[cardUid] = true;
     return card;
@@ -328,7 +408,7 @@
     var src = srcOf(c);
     if (!src) return null;
     var type = src.cardType, spec = CARD_TYPES[type] || CARD_TYPES.live;
-    var star = clamp(c.star, 1, 5);
+    var star = clamp(src.star, 1, 5);   // v1.2.1 — 카드 성급 고정
     var mult = STAR_COEF[star - 1] * spec.coef;
     var keys = src.role === 'P' ? P_KEYS : B_KEYS;
     var w = src.role === 'P' ? P_WEIGHT : B_WEIGHT;
@@ -354,10 +434,10 @@
 
   function cardOvr(c) { var k = cardCalc(c); return k ? k.ovr : 0; }
   function cardAtUid(dataUid, star) {
-    // 가짜 계산용 (미리보기)
+    // 가짜 계산용 (미리보기) — v1.2.1 성급 고정
     var d = DATA.cardByUid[dataUid];
     if (!d) return null;
-    return { uid: '_', card: dataUid, star: clamp(star || d.star, 1, 5), lv: 0, exp: 0, enh: 0, enhAlloc: [], trainAlloc: [], limitLv: 0, failStreak: 0, role: d.role };
+    return { uid: '_', card: dataUid, star: d.star, lv: 0, exp: 0, enh: 0, enhAlloc: [], trainAlloc: [], limitLv: 0, failStreak: 0, role: d.role };
   }
 
   /* ------------------------------------------------------------------
@@ -524,7 +604,7 @@
   }
 
   function aiLineupPlayers(teamId) {
-    var list = DATA.live2026ByTeam[teamId] || [];
+    var list = DATA.ai2026ByTeam[teamId] || [];
     var bs = list.filter(function (c) { return c.role === 'B'; }).sort(function (a, b) { return b.ovr - a.ovr; }).slice(0, 9);
     var ps = list.filter(function (c) { return c.role === 'P'; }).sort(function (a, b) { return b.ovr - a.ovr; });
     while (bs.length < 9) bs.push({ name: '선수', pos: 'DH', ovr: 55 });
@@ -1004,6 +1084,18 @@
     return [];
   }
 
+  // v1.2.1 — 라이브·시즌 스카우트: 성급을 먼저 확률(40/25/18/11/6%)로 뽑고,
+  // 그 성급의 라이브 카드(고정 성급) 중 무작위로 1장! (임팩트·골든글러브는 고정 성급 풀에서 뽑음)
+  function rollScoutData(kind) {
+    if (kind === 'live' || kind === 'season') {
+      var star = rollLiveStar();
+      var byStar = kind === 'live' ? DATA.liveByStar : DATA.livePastByStar;
+      var arr = byStar[star];
+      if (arr && arr.length) return pick(arr);
+    }
+    return pick(scoutPool(kind));
+  }
+
   function doScout(kind, count, useTicket) {
     if (!SCOUT_COST[kind] || SCOUT_KINDS.indexOf(kind) < 0) return { ok: false, msg: '스카우트할 수 없는 카드 종류입니다.' };
     var pool = scoutPool(kind);
@@ -1022,10 +1114,8 @@
     }
     var results = [];
     for (var i = 0; i < count; i++) {
-      var d = pick(pool);
-      var star = d.star;
-      if (kind === 'live' || kind === 'season') star = rollLiveStar();
-      var card = addCard(d.uid, star, true);
+      var d = rollScoutData(kind);
+      var card = addCard(d.uid, d.star, true);   // 카드 성급은 고정 (d.star)
       var k = cardCalc(card);
       results.push({ card: card, src: d, ovr: k.ovr, star: card.star, isNew: false });
     }
@@ -1335,6 +1425,19 @@
   /* ------------------------------------------------------------------
      13. 카드 HTML
      ------------------------------------------------------------------ */
+  // v1.2.1 — 사진 없는 선수 폴백 포트레이트: 두 글자 자르기 없이 이름 전체 표시 (길면 글자 크기 자동 축소)
+  function fbNameSize(len, maxPx) {
+    var base = maxPx || 30;
+    if (len <= 2) return base;
+    if (len === 3) return Math.round(base * 0.8);
+    if (len === 4) return Math.round(base * 0.64);
+    return Math.max(10, Math.round(base * 0.5));
+  }
+  function fbNameHtml(name, maxPx) {
+    var n = String(name || '');
+    return '<div class="c-fb-initial" style="font-size:' + fbNameSize(n.length, maxPx) + 'px">' + esc(n) + '</div>';
+  }
+
   function cardHtml(c, size) {
     var src = srcOf(c); if (!src) return '';
     var k = cardCalc(c);
@@ -1344,13 +1447,12 @@
     var img = '';
     var noimg = !src.photo;
     if (src.photo) img = '<img src="' + esc(src.photo) + '" alt="' + esc(src.name) + '" loading="lazy" onerror="this.parentNode.parentNode.classList.add(\'noimg\');this.remove();">';
-    var initial = esc(src.name.slice(0, 2));
-    var starsHtml = c.star > 1 ? '<div class="c-stars">' + stars(c.star) + '</div>' : '';
+    var starsHtml = '<div class="c-stars">' + stars(c.star) + '</div>';
     var enh = c.enh > 0 ? '<span class="c-enh">+' + c.enh + '</span>' : '';
     var lv = c.lv > 0 ? '<span class="c-lv">LV ' + c.lv + '</span>' : '';
     return '<div class="' + cls + (noimg ? ' noimg' : '') + '" style="--tc:' + tc + ';--tc2:' + tc2 + '" data-act="card" data-uid="' + c.uid + '">'
       + '<div class="c-art">' + img + '</div>'
-      + '<div class="c-fb"><div class="c-fb-initial">' + initial + '</div><div class="c-fb-num">' + esc(src.year) + ' · ' + esc(teamShort(src.teamId)) + '</div></div>'
+      + '<div class="c-fb">' + fbNameHtml(src.name, 30) + '<div class="c-fb-num">' + esc(src.year) + ' · ' + esc(teamShort(src.teamId)) + '</div></div>'
       + '<div class="c-shine"></div><div class="c-shade"></div>'
       + '<div class="c-top"><span class="c-type">' + spec.tag + '</span><span class="c-ovr"><small>OVR</small><b>' + k.ovr + '</b></span></div>'
       + starsHtml + '<div class="c-year">' + src.year + '</div>' + lv + enh
@@ -1368,10 +1470,10 @@
     var noimg = !d.photo;
     return '<div class="' + cls + (noimg ? ' noimg' : '') + '" style="--tc:' + tc + ';--tc2:' + tc2 + '" data-act="dexcard" data-uid="' + d.uid + '">'
       + '<div class="c-art">' + img + '</div>'
-      + '<div class="c-fb"><div class="c-fb-initial">' + esc(d.name.slice(0, 2)) + '</div><div class="c-fb-num">' + esc(d.year) + ' · ' + esc(teamShort(d.teamId)) + '</div></div>'
+      + '<div class="c-fb">' + fbNameHtml(d.name, 30) + '<div class="c-fb-num">' + esc(d.year) + ' · ' + esc(teamShort(d.teamId)) + '</div></div>'
       + '<div class="c-shine"></div><div class="c-shade"></div>'
       + '<div class="c-top"><span class="c-type">' + spec.tag + '</span><span class="c-ovr"><small>OVR</small><b>' + d.ovr + '</b></span></div>'
-      + '<div class="c-stars">' + (d.cardType === 'live' ? '★1~5' : stars(d.star)) + '</div><div class="c-year">' + d.year + '</div>'
+      + '<div class="c-stars">' + stars(d.star) + '</div><div class="c-year">' + d.year + '</div>'
       + '<div class="c-pos">' + d.pos + '</div>'
       + '<div class="c-bottom"><div class="c-name">' + esc(d.name) + '</div><div class="c-team">' + esc(teamShort(d.teamId)) + ' · ' + spec.name + '</div></div>'
       + (locked ? '<div class="c-lock">🔒</div>' : '')
@@ -1384,7 +1486,7 @@
     var spec = CARD_TYPES[src.cardType];
     return '<div class="card mini ' + spec.cls + ' s' + c.star + (src.photo ? '' : ' noimg') + '" style="--tc:' + teamColor(src.teamId) + ';--tc2:' + teamColor2(src.teamId) + '">'
       + '<div class="c-art">' + (src.photo ? '<img src="' + esc(src.photo) + '" alt="" onerror="this.parentNode.parentNode.classList.add(\'noimg\');this.remove();">' : '') + '</div>'
-      + '<div class="c-fb"><div class="c-fb-initial" style="font-size:20px">' + esc(src.name.slice(0, 2)) + '</div></div>'
+      + '<div class="c-fb">' + fbNameHtml(src.name, 20) + '</div>'
       + '<div class="c-shade"></div><div class="c-top"><span class="c-type">' + spec.tag + '</span><span class="c-ovr"><small>OVR</small><b>' + k.ovr + '</b></span></div>'
       + '<div class="c-bottom"><div class="c-name">' + esc(src.name) + '</div><div class="c-team">' + esc(src.year) + ' ' + esc(teamShort(src.teamId)) + '</div></div>'
       + '</div>';
@@ -1478,7 +1580,7 @@
         var spec = CARD_TYPES[d.cardType];
         html += '<div class="card ' + spec.cls + ' s5' + (d.photo ? '' : ' noimg') + (ob.rep === d.uid ? ' sel' : '') + '" style="--tc:' + teamColor(d.teamId) + ';--tc2:' + teamColor2(d.teamId) + '" data-act="ob-rep" data-uid="' + d.uid + '">'
           + '<div class="c-art">' + (d.photo ? '<img src="' + esc(d.photo) + '" alt="" loading="lazy" onerror="this.parentNode.parentNode.classList.add(\'noimg\');this.remove();">' : '') + '</div>'
-          + '<div class="c-fb"><div class="c-fb-initial">' + esc(d.name.slice(0, 2)) + '</div><div class="c-fb-num">' + d.year + ' · ' + esc(teamShort(d.teamId)) + '</div></div>'
+          + '<div class="c-fb">' + fbNameHtml(d.name, 30) + '<div class="c-fb-num">' + d.year + ' · ' + esc(teamShort(d.teamId)) + '</div></div>'
           + '<div class="c-shine"></div><div class="c-shade"></div>'
           + '<div class="c-top"><span class="c-type">' + spec.tag + '</span><span class="c-ovr"><small>OVR</small><b>' + k.ovr + '</b></span></div>'
           + '<div class="c-stars">★★★★★</div><div class="c-year">' + d.year + '</div>'
@@ -1740,7 +1842,7 @@
     });
     list.sort(function (a, b) { return cardOvr(b) - cardOvr(a) || b.star - a.star; });
 
-    var h = '<div class="page-head"><h1>🃏 선수관리</h1><div class="page-sub">보유 카드 <b>' + save.roster.length + '장</b> · 도감 <b>' + Object.keys(save.dex).length + ' / ' + DATA.cards.length + '</b></div></div>';
+    var h = '<div class="page-head"><h1>🃏 선수관리</h1><div class="page-sub">보유 카드 <b>' + save.roster.length + '장</b> · 도감 <b>' + fmtInt(Object.keys(save.dex).length) + ' / ' + fmtInt(DATA.cards.length) + '</b></div></div>';
     // role chips
     h += '<div class="chip-row">'
       + chip('roster-role', 'all', '전체', f.role) + chip('roster-role', 'B', '타자', f.role) + chip('roster-role', 'P', '투수', f.role)
@@ -1958,8 +2060,8 @@
      20. 스카우트 화면
      ------------------------------------------------------------------ */
   var SCOUT_CARDS = [
-    { kind: 'live', ico: '⚾', name: '라이브 스카우트', desc: '1982~2026 전 시즌 라이브 · ★1~★5 랜덤!', c1: '#3a86ff', c2: 'rgba(90,150,255,.35)' },
-    { kind: 'season', ico: '🗓', name: '시즌 무작위', desc: '2026 제외 전 시즌 라이브 · ★1~★5 랜덤!', c1: '#16a085', c2: 'rgba(60,220,170,.3)' },
+    { kind: 'live', ico: '⚾', name: '라이브 스카우트', desc: '1982~2026 전 시즌 라이브 · ★1~★5 확률 뽑기!', c1: '#3a86ff', c2: 'rgba(90,150,255,.35)' },
+    { kind: 'season', ico: '🗓', name: '시즌 무작위', desc: '2026 제외 전 시즌 라이브 · ★1~★5 확률!', c1: '#16a085', c2: 'rgba(60,220,170,.3)' },
     { kind: 'impact', ico: '⚡', name: '임팩트 스카우트', desc: '전 시즌 임팩트 ★4 · 798종 확정!', c1: '#b5480f', c2: 'rgba(255,150,60,.35)' },
     { kind: 'gg', ico: '🏅', name: '골든글러브', desc: '1982~2026 골든글러브 ★5 · 353종!', c1: '#c8901a', c2: 'rgba(255,210,90,.35)' }
   ];
@@ -1973,7 +2075,7 @@
       var cost = SCOUT_COST[s.kind];
       h += '<div class="scout-card" style="--sc1:' + s.c1 + ';--sc2:' + s.c2 + '">'
         + '<div class="sc-ico">' + s.ico + '</div><div class="sc-name">' + s.name + '</div>'
-        + '<div class="sc-desc">' + s.desc + '<br><span class="dim">풀 ' + pool.length + '종</span></div>'
+        + '<div class="sc-desc">' + s.desc + '<br><span class="dim">풀 ' + fmtInt(pool.length) + '종</span></div>'
         + '<div class="sc-price">' + fmtWon(cost) + ' / 1회 · ' + fmtWon(Math.round(cost * 9)) + ' / 10회</div>'
         + '<div class="sc-btns"><button type="button" class="btn btn-primary" data-act="scout" data-kind="' + s.kind + '" data-n="1">1회</button>'
         + '<button type="button" class="btn btn-gold" data-act="scout" data-kind="' + s.kind + '" data-n="10">10회</button></div>'
@@ -1982,10 +2084,11 @@
     });
     h += '</div>';
     h += '<div class="panel mt14"><div class="sec-head"><h2>📌 스카우트 안내</h2></div>'
-      + '<div class="hint">• <b>라이브</b>: 1982~2026 전 시즌 라이브 카드 ' + scoutPool('live').length + '종을 ★1(40%) ~ ★5(6%) 확률로 뽑습니다.<br>'
-      + '• <b>시즌 무작위</b>: 2026 제외 과거 시즌 라이브 카드 ' + scoutPool('season').length + '종 · ★1~★5 랜덤.<br>'
+      + '<div class="hint">• <b>라이브</b>: 1982~2026 전 시즌 라이브 카드 ' + fmtInt(scoutPool('live').length) + '종 — <b>★1 40% · ★2 25% · ★3 18% · ★4 11% · ★5 6%</b> 확률로 성급을 먼저 뽑고, 그 성급의 카드 1장을 지급합니다.<br>'
+      + '• <b>시즌 무작위</b>: 2026 제외 과거 시즌 라이브 카드 ' + fmtInt(scoutPool('season').length) + '종 · 같은 확률(★1 40% ~ ★5 6%)로 성급을 뽑고 그 성급 카드 1장!<br>'
       + '• <b>임팩트</b>: 전 시즌 임팩트 카드 ' + scoutPool('impact').length + '종 · ★4 확정!<br>'
       + '• <b>골든글러브</b>: 1982~2026 골든글러브 ★5 · ' + scoutPool('gg').length + '종 확정!<br>'
+      + '• <b>성급은 카드에 고정</b> — ★1 카드가 ★5로 승급하지 않습니다. ★1~★5는 각각 별도 카드이며, 더 높은 성급은 스카우트로 얻으세요!<br>'
       + '• <b>국가대표</b> 카드는 스카우트가 아니라 <b>관리 → 국가대표 소집</b>(또는 상점·이벤트)으로만 획득합니다.<br>'
       + '• 중복 카드는 <b>강화 재료 · 한계 돌파 재료</b>로 유용합니다.</div></div>';
     return h;
@@ -2169,28 +2272,34 @@
     var total = DATA.cards.length, got = Object.keys(owned).filter(function (k) { return DATA.cardByUid[k]; }).length;
     var h = '';
     if (!embed) h += '<div class="page-head"><h1>📚 도감</h1><div class="page-sub">1982~2026 KBO 시즌 카드 수집 현황</div></div>';
-    h += '<div class="dex-stats"><div class="dex-cell"><small>수집 카드</small><b>' + got + '</b></div><div class="dex-cell"><small>전체 카드</small><b>' + total + '</b></div><div class="dex-cell"><small>수집률</small><b>' + (total ? Math.round(got / total * 100) : 0) + '%</b></div></div>';
+    h += '<div class="dex-stats"><div class="dex-cell"><small>수집 카드</small><b>' + fmtInt(got) + '</b></div><div class="dex-cell"><small>전체 카드</small><b>' + fmtInt(total) + '</b></div><div class="dex-cell"><small>수집률</small><b>' + (total ? Math.round(got / total * 100) : 0) + '%</b></div></div>';
     h += '<div class="gauge mb8"><span class="gauge-fill" style="width:' + (total ? got / total * 100 : 0) + '%"></span></div>';
 
     // type chips
     h += '<div class="chip-row"><button type="button" class="chip' + (f.type === 'all' ? ' on' : '') + '" data-act="dex-type" data-v="all">전체</button>';
     TYPE_ORDER.forEach(function (t) {
       var all = DATA.byType[t] || []; var have = all.filter(function (c) { return owned[c.uid]; }).length;
-      h += '<button type="button" class="chip ct-' + t + (f.type === t ? ' on' : '') + '" data-act="dex-type" data-v="' + t + '">' + CARD_TYPES[t].name + ' ' + have + '/' + all.length + '</button>';
+      h += '<button type="button" class="chip ct-' + t + (f.type === t ? ' on' : '') + '" data-act="dex-type" data-v="' + t + '">' + CARD_TYPES[t].name + ' ' + fmtInt(have) + '/' + fmtInt(all.length) + '</button>';
     });
+    h += '</div>';
+    // v1.2.1 — 성급 필터 (전체 · ★1 · ★2 · ★3 · ★4 · ★5)
+    h += '<div class="chip-row" aria-label="성급 필터"><button type="button" class="chip' + (f.star === 'all' ? ' on' : '') + '" data-act="dex-star" data-v="all">전체</button>';
+    for (var stf = 1; stf <= 5; stf++) {
+      h += '<button type="button" class="chip' + (String(f.star) === String(stf) ? ' on' : '') + '" data-act="dex-star" data-v="' + stf + '">★' + stf + '</button>';
+    }
     h += '</div>';
     // team chips
     h += '<div class="chip-row"><button type="button" class="chip' + (f.team === 'all' ? ' on' : '') + '" data-act="dex-team" data-v="all">전체 구단</button>';
     DATA.teams.forEach(function (t) {
       var all = DATA.cards.filter(function (c) { return c.teamId === t.id; }); var have = all.filter(function (c) { return owned[c.uid]; }).length;
-      h += '<button type="button" class="chip' + (f.team === t.id ? ' on' : '') + '" data-act="dex-team" data-v="' + t.id + '">' + esc(t.short) + ' ' + have + '/' + all.length + '</button>';
+      h += '<button type="button" class="chip' + (f.team === t.id ? ' on' : '') + '" data-act="dex-team" data-v="' + t.id + '">' + esc(t.short) + ' ' + fmtInt(have) + '/' + fmtInt(all.length) + '</button>';
     });
     h += '</div>';
     // year select
     h += '<div class="row mb8"><span class="hint">연도</span><select class="text-input" style="padding:8px 10px;font-size:13px" id="dexYearSel" data-act="dex-year">';
     h += '<option value="all"' + (f.year === 'all' ? ' selected' : '') + '>전체 연도 (1982~2026)</option>';
     DATA.years.forEach(function (y) {
-      h += '<option value="' + y + '"' + (String(f.year) === String(y) ? ' selected' : '') + '>' + y + ' 시즌 (' + DATA.cards.filter(function (c) { return c.year === y && (f.type === 'all' || c.cardType === f.type) && (f.team === 'all' || c.teamId === f.team); }).length + '종)</option>';
+      h += '<option value="' + y + '"' + (String(f.year) === String(y) ? ' selected' : '') + '>' + y + ' 시즌 (' + DATA.cards.filter(function (c) { return c.year === y && (f.type === 'all' || c.cardType === f.type) && (f.team === 'all' || c.teamId === f.team) && (f.star === 'all' || c.star === Number(f.star)); }).length + '종)</option>';
     });
     h += '</select></div>';
 
@@ -2198,17 +2307,18 @@
       if (f.type !== 'all' && c.cardType !== f.type) return false;
       if (f.team !== 'all' && c.teamId !== f.team) return false;
       if (f.year !== 'all' && String(c.year) !== String(f.year)) return false;
+      if (f.star !== 'all' && c.star !== Number(f.star)) return false;
       return true;
     });
     var lim = f.limit || 120;
     var haveN = list.filter(function (c) { return owned[c.uid]; }).length;
-    h += '<div class="list-meta"><span>수집: ' + haveN + ' / ' + list.length + ' · 표시 ' + Math.min(lim, list.length) + '종</span><span>보유 = 컬러 · 미보유 = 잠금</span></div>';
+    h += '<div class="list-meta"><span>수집: ' + fmtInt(haveN) + ' / ' + fmtInt(list.length) + ' · 표시 ' + fmtInt(Math.min(lim, list.length)) + '종</span><span>보유 = 컬러 · 미보유 = 잠금</span></div>';
     if (!list.length) return h + '<div class="empty">조건에 맞는 카드가 없습니다.</div>';
     h += '<div class="card-grid">';
     list.slice(0, lim).forEach(function (c) { h += dataCardHtml(c, !owned[c.uid], ''); });
     h += '</div>';
-    if (list.length > lim) h += '<div class="btn-row"><button type="button" class="btn btn-outline btn-block" data-act="dex-more">더 보기 (+120종 · 남은 ' + (list.length - lim) + '종)</button></div>';
-    else if (list.length > 120) h += '<div class="hint center mt10">전체 ' + list.length + '종 표시 완료</div>';
+    if (list.length > lim) h += '<div class="btn-row"><button type="button" class="btn btn-outline btn-block" data-act="dex-more">더 보기 (+120종 · 남은 ' + fmtInt(list.length - lim) + '종)</button></div>';
+    else if (list.length > 120) h += '<div class="hint center mt10">전체 ' + fmtInt(list.length) + '종 표시 완료</div>';
     return h;
   }
 
@@ -2217,19 +2327,23 @@
     var have = !!(save.dex && save.dex[uid]);
     var spec = CARD_TYPES[d.cardType];
     var keys = d.role === 'P' ? P_KEYS : B_KEYS;
+    var liveMult = d.cardType === 'live' ? STAR_COEF[clamp(d.star, 1, 5) - 1] : 1;   // 라이브는 성급별 고정 능력치
     var stats = '<div class="stat-grid">';
-    keys.forEach(function (k) { stats += '<div class="stat-row"><span class="sl">' + STAT_NAME[k] + '</span><span class="sv">' + (d.stats[k] || 0) + '</span><span class="sbar"><i style="width:' + clamp(d.stats[k] || 0, 0, 100) + '%"></i></span></div>'; });
+    keys.forEach(function (k) {
+      var sv = d.cardType === 'live' ? r1((d.stats[k] || 0) * liveMult) : (d.stats[k] || 0);
+      stats += '<div class="stat-row"><span class="sl">' + STAT_NAME[k] + '</span><span class="sv">' + sv + '</span><span class="sbar"><i style="width:' + clamp(sv, 0, 100) + '%"></i></span></div>';
+    });
     stats += '</div>';
     var body = '<div class="cd-top"><div class="cd-card">' + dataCardHtml(d, false, '') + '</div><div class="cd-info">'
       + '<div class="cd-name">' + esc(d.name) + '</div>'
-      + '<div class="cd-meta">' + d.year + ' · ' + esc(teamShort(d.teamId)) + ' · ' + d.pos + ' (' + POS_NAME[d.pos] + ') · ' + spec.name + ' ' + (d.cardType === 'live' ? '★1~5 (기본 ★' + d.star + ')' : stars(d.star)) + '</div>'
-      + '<div class="cd-meta">기본 OVR <b style="color:var(--gold)">' + d.ovr + '</b>' + (d.cardType === 'impact' ? ' · 임팩트 ×1.04' : d.cardType === 'live' ? ' · ★1~5 육성' : '') + '</div>'
+      + '<div class="cd-meta">' + d.year + ' · ' + esc(teamShort(d.teamId)) + ' · ' + d.pos + ' (' + POS_NAME[d.pos] + ') · ' + spec.name + ' ' + stars(d.star) + '</div>'
+      + '<div class="cd-meta">기본 OVR <b style="color:var(--gold)">' + d.ovr + '</b>' + (d.cardType === 'impact' ? ' · 임팩트 ×1.04' : d.cardType === 'live' ? ' · ★' + d.star + ' 고정 (능력치 ×' + STAR_COEF[clamp(d.star, 1, 5) - 1].toFixed(2) + ' · 훈련·강화로 성장)' : '') + '</div>'
       + '<div class="cd-desc">' + esc(d.desc || '') + '</div>'
       + '<div class="cd-meta" style="margin-top:6px">' + (have ? '<span class="ok">✔ 수집 완료 — 보유 중</span>' : '<span class="dim">🔒 아직 수집하지 못한 카드</span>') + ' · 사진: ' + ({ season: '해당 시즌 사진', action: '다른 시즌 활동 사진', legend: 'KBO 공식 레전드 40 포스터', fallback: '이미지 없음(스타일 폴백)' }[d.photoType] || d.photoType) + '</div>'
       + '</div></div>' + stats;
     if (have) {
       var instances = save.roster.filter(function (c) { return c.card === uid; });
-      body += '<div class="notice ok">보유 ' + instances.length + '장' + (instances.length ? ' · 최고 ★' + Math.max.apply(null, instances.map(function (x) { return x.star; })) : '') + '</div>';
+      body += '<div class="notice ok">보유 ' + instances.length + '장 · 고정 ★' + d.star + '</div>';
     }
     openModal({ title: '📚 도감 · ' + d.name, body: body });
   }
@@ -2355,11 +2469,12 @@
 
   function pageHelpHtml() {
     return '<div class="panel"><div class="sec-head"><h2>❓ KBO경영 - 더 레전드 도움말</h2></div>'
-      + '<div class="patch-item">• <b>카드 6종</b>: 라이브(★1~5, ×1.00) · 임팩트(★4, ×1.04) — <b>모든 시즌·모든 선수</b>에게 기본 1장씩! · 시그니처(★5, ×1.08) · 골든글러브(★5, ×1.05) · 올스타(★5, ×1.05 · 강화 완전 보호) · 국가대표(★5, ×1.07) — 특수 카드는 자격 선수만.</div>'
+      + '<div class="patch-item">• <b>카드 6종</b>: 라이브(<b>★1~★5 각각 별도 카드</b>, ×1.00 · 성급 고정 · 승급 없음) · 임팩트(★4, ×1.04) — <b>모든 시즌·모든 선수 798명</b>에게 라이브 5장 + 임팩트 1장씩! · 시그니처(★5, ×1.08) · 골든글러브(★5, ×1.05) · 올스타(★5, ×1.05 · 강화 완전 보호) · 국가대표(★5, ×1.07) — 특수 카드는 자격 선수만. <b>총 5,344장</b> (라이브 3,990 · 임팩트 798 · 시그니처 106 · 골든글러브 353 · 올스타 20 · 국가대표 77).</div>'
       + '<div class="patch-item">• <b>하단 탭 5개</b>: 선수관리 · 라인업 · 홈 · 상점 · 관리. <b>스카우트</b>와 <b>리그</b>는 홈의 버튼으로 여는 전용 페이지이며 ← 홈 버튼으로 돌아옵니다.</div>'
       + '<div class="patch-item">• <b>관리</b>: 도감 · 패치노트 · 설정/도움말 · 국가대표 소집 바로가기.</div>'
-      + '<div class="patch-item">• <b>스카우트</b>: 라이브(전 시즌 798종 · ★1~5 랜덤) · 시즌 무작위(2026 제외 607종 · ★1~5) · 임팩트(798종 · ★4 확정) · 골든글러브(353종 · ★5) 4종. 10회 뽑기 10% 할인, 스카우트권은 시즌 무작위 1회 무료. 국가대표는 스카우트가 아니라 <b>국가대표 소집</b>으로만!</div>'
-      + '<div class="patch-item">• <b>성장</b>: 훈련(훈련카드 + 포인트) → 강화(+1~+10, 강화카드) → 한계 돌파(같은 선수 카드 또는 돌파권)</div>'
+      + '<div class="patch-item">• <b>스카우트</b>: 라이브(전 시즌 3,990종 · ★1 40% · ★2 25% · ★3 18% · ★4 11% · ★5 6% 확률로 성급을 먼저 뽑고 그 성급 카드!) · 시즌 무작위(2026 제외 3,035종 · 같은 성급 확률) · 임팩트(798종 · ★4 확정) · 골든글러브(353종 · ★5) 4종. 10회 뽑기 10% 할인, 스카우트권은 시즌 무작위 1회 무료. 국가대표는 스카우트가 아니라 <b>국가대표 소집</b>으로만!</div>'
+      + '<div class="patch-item">• <b>성장</b>: 훈련(훈련카드 + 포인트) → 강화(+1~+10, 강화카드) → 한계 돌파(같은 선수 카드 또는 돌파권). 성급은 카드에 고정 — <b>승급 없음</b>!</div>'
+      + '<div class="patch-item">• <b>도감</b>: 종류 · 구단 · 연도 · <b>성급(전체 · ★1~★5)</b> 필터와 120장씩 더 보기 페이징. 라이브 카드는 정확한 단일 성급(예: ★3)으로 표시!</div>'
       + '<div class="patch-item">• <b>라인업</b>: 타자 9명(1~9번 · C/1B/2B/3B/SS/LF/CF/RF/DH) + 선발 5명 + 불펜·마무리 2명. 같은 구단(전신 포함) 카드 2장 이상 → <b>세트덱</b> 포인트 합산!</div>'
       + '<div class="patch-item">• <b>리그</b>: 루키 3리그 → 아마추어 → 세미프로 → 익스트림 → 프로 → 마스터 → 그랜드마스터 → 월드챔피언십 (24단계). 아마추어 이상은 4강·결승 포스트시즌.</div>'
       + '<div class="patch-item">• <b>경기 관전</b>: 경기 시작 → 스플래시 → 탑다운 야구장 생중계(관전 전용). KBO 중계 스타일 스코어보드 · 이닝 라인스코어 · B/S/O 표시등 · 주자 다이아몬드 · 투수/타자 매치업 · 구속 배지 · 임팩트 배너 · 최근 중계 3줄 로그. 1x/2x/4x 배속, 결과 바로보기 가능.</div>'
@@ -3186,6 +3301,7 @@
     if (act === 'roster-type') { ui.roster.type = t.getAttribute('data-v'); render(); return; }
     if (act === 'roster-team') { ui.roster.team = t.getAttribute('data-v'); render(); return; }
     if (act === 'dex-type') { ui.dex.type = t.getAttribute('data-v'); ui.dex.limit = 120; render(); return; }
+    if (act === 'dex-star') { ui.dex.star = t.getAttribute('data-v'); ui.dex.limit = 120; render(); return; }
     if (act === 'dex-team') { ui.dex.team = t.getAttribute('data-v'); ui.dex.limit = 120; render(); return; }
     if (act === 'dex-more') { ui.dex.limit = (ui.dex.limit || 120) + 120; render(); return; }
     if (act === 'card') { openCardModal(t.getAttribute('data-uid')); return; }
