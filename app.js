@@ -2967,7 +2967,7 @@
     var sp = byId('splash');
     if (!sp) return;
     sp.classList.add('is-hidden');
-    setTimeout(function () { if (sp.parentNode) sp.parentNode.style.display = 'none'; }, 600);
+    setTimeout(function () { sp.style.display = 'none'; sp.hidden = true; }, 600);
   }
   function fatal(msg, err) {
     hideSplash();
