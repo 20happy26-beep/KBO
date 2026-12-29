@@ -1,5 +1,5 @@
 /* =====================================================================
-   KBO경영 - 더 레전드 — v1.4.0
+   KBO경영 - 더 레전드 — v1.4.1
    1982~2026 시즌별 카드 감독 시뮬레이션 (vanilla JS, no build step)
    데이터: data/teams.json, data/players.json
    저장: localStorage 'kbo_legend_save_v1'
@@ -10,7 +10,7 @@
   /* ------------------------------------------------------------------
      1. 상수 / 확률표 / 비용표
      ------------------------------------------------------------------ */
-  var VERSION = 'v1.4.0';
+  var VERSION = 'v1.4.1';
   var SAVE_KEY = 'kbo_legend_save_v1';
 
   var STAR_COEF = [0.70, 0.78, 0.86, 0.93, 1.00];        // ★1~★5 능력치 계수
@@ -283,6 +283,14 @@
 
   // 패치노트
   var PATCH_NOTES = [
+    {
+      version: 'v1.4.1', date: '2026-12-29', title: '잠재력 배지 던전 — 내 팀 OVR이 단계 OVR보다 높아야 도전!',
+      items: [
+        '🔒 <b>잠재력 배지 던전 OVR 해금</b> — 이제 각 단계는 <b>오늘 요일에 열려 있으면서</b> <b>내 팀 평균 OVR이 그 단계의 OVR보다 높아야</b>(초과) 도전할 수 있습니다. 예를 들어 내 팀 OVR이 48.4라면 OVR 45 1단계는 열리고, OVR 51 2단계부터는 잠깁니다. 단계 OVR과 정확히 같은 값(예: 45.0 vs OVR 45)은 잠깁니다.',
+        '📊 <b>던전 화면 맨 위에 내 팀 OVR 표시</b> — 홈 화면 <b>평균 OVR</b>과 같은 값(소수 1자리)을 잠재력 배지 던전 맨 위에 크게 보여 주고, 지금 OVR 기준으로 몇 단계까지 해금됐는지(<b>N / 12단계</b>)도 함께 안내합니다.',
+        '🚫 <b>잠긴 단계 표시 · 버튼 비활성</b> — OVR이 부족한 단계 카드는 흐리게 표시되고 <b>🔒 OVR ○○ 초과 필요 (현재 ○○)</b> 안내가 붙으며, <b>▶ 관전 도전 · ⏩ 빠른 시뮬</b> 버튼이 비활성화됩니다. 경기 시작 처리에서도 OVR을 한 번 더 확인해 막고 안내 토스트를 띄웁니다.'
+      ]
+    },
     {
       version: 'v1.4.0', date: '2026-12-29', title: '잠재력 25단계 · 잠재력 배지 던전 · 플레이 모드 선택 · 쿠폰 힌트 제거!',
       items: [
@@ -1868,6 +1876,17 @@
     };
   }
 
+  // v1.4.1 — 내 팀 평균 OVR: 홈 화면 '평균 OVR' 표시와 같은 teamPower().avg (소수 1자리)
+  function potTeamOvr() { return save ? teamPower().avg : 0; }
+  // v1.4.1 — OVR 해금: 내 팀 평균 OVR이 단계 OVR보다 '엄격히 커야'(초과) 해금. 같으면 잠김.
+  function potStageOvrOk(stage) { return potTeamOvr() > potStageInfo(stage).ovr; }
+  // v1.4.1 — 단계 최종 해금: 오늘 요일 오픈 AND OVR 초과
+  function potStageOpen(typeIdx, stage) { return potDayOpen(typeIdx) && potStageOvrOk(stage); }
+  function potOvrLockMsg(stage) {
+    var info = potStageInfo(stage);
+    return '🔒 OVR ' + info.ovr + ' 초과 필요 (현재 ' + potTeamOvr().toFixed(1) + ')';
+  }
+
   function simulatePotGame(typeIdx, stage) {
     var pd = POT_DEFS[typeIdx]; if (!pd || !save) return null;
     var info = potStageInfo(stage);
@@ -1916,6 +1935,12 @@
       return;
     }
     var info = potStageInfo(stage);
+    // v1.4.1 — 내 팀 평균 OVR이 단계 OVR보다 높아야(초과) 경기 시작 가능
+    var myOvr = potTeamOvr();
+    if (!(myOvr > info.ovr)) {
+      toast('🔒 ' + info.stage + '단계는 내 팀 OVR이 OVR ' + info.ovr + '을 초과해야 도전할 수 있습니다. (현재 ' + myOvr.toFixed(1) + ')');
+      return;
+    }
     var sim = simulatePotGame(typeIdx, info.stage);
     if (!sim) { toast('던전 경기를 준비할 수 없습니다.'); return; }
     var ctx = { mode: 'pot', type: typeIdx, stage: info.stage, grade: info.grade, label: pd.key };
@@ -1983,13 +2008,18 @@
     }
     var sel = ui.potDungeon.type;
     var pb = normalizePotBadges(save.res.potBadges);
+    var myOvr = potTeamOvr();                    // v1.4.1 — 홈 '평균 OVR'과 같은 값
+    var myOvrTxt = myOvr.toFixed(1);
+    var ovrUnlocked = 0;                         // v1.4.1 — OVR 기준 해금 단계 수
+    for (var uo = 1; uo <= POT_DUNGEON_STAGES; uo++) if (myOvr > potStageInfo(uo).ovr) ovrUnlocked++;
     var h = '<div class="panel pd-head">'
+      + '<div class="pd-myovr"><span class="pd-myovr-lab">⚡ 내 팀 OVR</span><b class="pd-myovr-val">' + myOvrTxt + '</b><span class="pd-myovr-sub">내 팀 평균 OVR이 단계 OVR보다 높아야 해금</span></div>'
       + '<div class="pd-dayline"><span class="pd-daysun">' + di.dayName + '요일</span>'
       + (di.openAll ? '토·일 전체 오픈! <b>A · B · C · D · E</b> 5종 잠재력 모두 도전할 수 있습니다.' : '오늘은 <b>' + POT_DEFS.filter(function (pd, i) { return di.open[i]; }).map(function (pd) { return pd.key + ' ' + pd.bat + '/' + pd.pit; }).join(' · ') + '</b> 잠재력만 열립니다.') + '</div>'
       + '<div class="pd-sched">'
       + [1, 2, 3, 4, 5].map(function (dw, i) { return '<span class="pd-sched-cell' + (di.dow === dw ? ' on' : '') + '">' + ['월', '화', '수', '목', '금'][i] + ' <b>' + POT_DEFS[i].key + '</b></span>'; }).join('')
       + '<span class="pd-sched-cell all' + (di.openAll ? ' on' : '') + '">토·일 전체 오픈</span></div>'
-      + '<div class="hint">요일별로 해당 잠재력 던전만 열리고, <b>토요일·일요일은 5종 전체 오픈</b>입니다. 잠재력마다 12단계 난이도(AI OVR 45 → 115)가 있으며 <b>1·5·9 하급 · 2·6·10 중급 · 3·7·11 상급 · 4·8·12 최상급</b> 배지를 승리 시 획득합니다.</div>'
+      + '<div class="hint">요일별로 해당 잠재력 던전만 열리고, <b>토요일·일요일은 5종 전체 오픈</b>입니다. 잠재력마다 12단계 난이도(AI OVR 45 → 115)가 있으며 <b>내 팀 평균 OVR이 단계 OVR보다 높아야(초과)</b> 도전할 수 있습니다. <b>1·5·9 하급 · 2·6·10 중급 · 3·7·11 상급 · 4·8·12 최상급</b> 배지를 승리 시 획득합니다.</div>'
       + '</div>';
     h += '<div class="pot-tabs">';
     POT_DEFS.forEach(function (pd, i) {
@@ -2004,6 +2034,7 @@
     var pdSel = POT_DEFS[sel], isOpen = di.open[sel];
     h += '<div class="panel pd-detail' + (isOpen ? '' : ' locked') + '">'
       + '<div class="sec-head"><h2>' + pdSel.key + ' 잠재력 · 타자 ' + esc(pdSel.bat) + ' / 투수 ' + esc(pdSel.pit) + '</h2><span class="sec-sub">' + pdSel.days + ' 오픈</span></div>'
+      + '<div class="pd-unlock">내 팀 OVR <b>' + myOvrTxt + '</b> 기준 — 도전 가능 <b>' + ovrUnlocked + ' / ' + POT_DUNGEON_STAGES + '단계</b>' + (ovrUnlocked === 0 ? ' (OVR ' + potStageInfo(1).ovr + ' 초과 필요)' : '') + '</div>'
       + '<div class="pd-inv">';
     for (var g = 0; g < 4; g++) {
       h += '<span class="pd-inv-item g' + g + '">' + POT_GRADE_ICO[g] + ' ' + POT_GRADE_NAMES[g] + ' <b>' + fmtInt(pb[pdSel.key][g]) + '</b></span>';
@@ -2015,12 +2046,15 @@
     h += '<div class="pd-stages">';
     for (var st = 1; st <= POT_DUNGEON_STAGES; st++) {
       var si = potStageInfo(st);
-      h += '<div class="pd-stage g' + si.grade + '">'
+      var ovrOk = myOvr > si.ovr;               // v1.4.1 — 엄격히 초과해야 해금 (같으면 잠김)
+      var stageOpen = isOpen && ovrOk;          // 요일 오픈 AND OVR 초과
+      h += '<div class="pd-stage g' + si.grade + (stageOpen ? '' : ' locked') + (ovrOk ? '' : ' ovr-lock') + '" data-stage="' + si.stage + '" data-ovr="' + si.ovr + '">'
         + '<div class="pd-stage-head"><span class="pd-stage-no">' + si.stage + '</span>'
         + '<div class="pd-stage-main"><div class="pd-stage-name">' + si.stage + '단계 <span class="pd-grade g' + si.grade + '">' + POT_GRADE_ICO[si.grade] + ' ' + si.gradeName + '</span> <span class="pd-ovr">OVR ' + si.ovr + '</span></div>'
         + '<div class="pd-stage-rew">승리 시 <b>' + si.gradeName + ' 잠재력 배지 ×' + si.drop + '</b> · 패배 0개</div></div></div>'
-        + '<div class="pd-stage-btns"><button type="button" class="btn btn-primary btn-sm" data-act="pot-challenge" data-type="' + sel + '" data-stage="' + si.stage + '"' + (isOpen ? '' : ' disabled') + '>▶ 관전 도전</button>'
-        + '<button type="button" class="btn btn-outline btn-sm" data-act="pot-quick" data-type="' + sel + '" data-stage="' + si.stage + '"' + (isOpen ? '' : ' disabled') + '>⏩ 빠른 시뮬</button></div>'
+        + (ovrOk ? '' : '<div class="pd-stage-lock">' + potOvrLockMsg(si.stage) + '</div>')
+        + '<div class="pd-stage-btns"><button type="button" class="btn btn-primary btn-sm" data-act="pot-challenge" data-type="' + sel + '" data-stage="' + si.stage + '"' + (stageOpen ? '' : ' disabled') + '>▶ 관전 도전</button>'
+        + '<button type="button" class="btn btn-outline btn-sm" data-act="pot-quick" data-type="' + sel + '" data-stage="' + si.stage + '"' + (stageOpen ? '' : ' disabled') + '>⏩ 빠른 시뮬</button></div>'
         + '</div>';
     }
     h += '</div>'
@@ -5053,6 +5087,8 @@
     potBadgesNormalize: normalizePotBadges, potStageInfo: potStageInfo, potStages: function () { return POT_DUNGEON_STAGES; },
     potDayOpen: potDayOpen, potDayInfo: potDungeonDayInfo, potSim: simulatePotGame, potRecord: recordPotResult,
     potStart: startPotMatch, showPotResultModal: showPotResultModal, pagePotDungeon: pagePotDungeon,
+    // v1.4.1 검증용 — 잠재력 던전 OVR 해금
+    potTeamOvr: potTeamOvr, potStageOvrOk: potStageOvrOk, potStageOpen: potStageOpen, potOvrLockMsg: potOvrLockMsg,
     playModeModalHtml: playModeModalHtml, openPlayModal: openPlayModal, viewHome: viewHome
   };
 
