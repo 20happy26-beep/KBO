@@ -331,9 +331,24 @@ b { font-weight: 800; }
 .stat-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px 10px; margin-top: 10px; }
 .stat-row { display: flex; align-items: center; gap: 6px; font-size: 12px; }
 .stat-row .sl { width: 44px; color: var(--muted); font-weight: 700; }
-.stat-row .sv { width: 26px; text-align: right; font-weight: 800; }
-.stat-row .sbar { flex: 1; height: 6px; border-radius: 999px; background: rgba(255, 255, 255, .08); overflow: hidden; }
-.stat-row .sbar i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #4c9dff, #ffb83d); }
+.stat-row .sv { width: 34px; text-align: right; font-weight: 800; white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* v1.4.2 — 다중 겹침 스탯 게이지 바: 0~100 기본 / 101~200 골드 / 201~300 마젠타 / 301+ 에메랄드 */
+.stat-row .sbar { flex: 1; min-width: 28px; height: 7px; border-radius: 999px; background: rgba(255, 255, 255, .08); overflow: hidden; position: relative; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .05); }
+.stat-row .sbar .sb-l { position: absolute; left: 0; top: 0; bottom: 0; display: block; height: 100%; border-radius: 999px; transition: width .25s; }
+.stat-row .sbar .sb-l1 { z-index: 1; background: linear-gradient(90deg, #4c9dff, #ffb83d); }
+.stat-row .sbar .sb-l2 { z-index: 2; background: linear-gradient(90deg, #f59e0b, #fbbf24); box-shadow: inset 0 0 0 1px rgba(255, 247, 214, .78), inset -1px 0 0 rgba(255, 255, 255, .95), 0 0 8px rgba(251, 191, 36, .75); }
+.stat-row .sbar .sb-l3 { z-index: 3; background: linear-gradient(90deg, #a855f7, #ec4899); box-shadow: inset 0 0 0 1px rgba(255, 226, 250, .8), inset -1px 0 0 rgba(255, 255, 255, .95), 0 0 9px rgba(236, 72, 153, .8); }
+.stat-row .sbar .sb-l4 { z-index: 4; background: linear-gradient(90deg, #06b6d4, #10b981, #a3e635, #22d3ee); background-size: 200% 100%; box-shadow: inset 0 0 0 1px rgba(224, 255, 247, .85), inset -1px 0 0 rgba(255, 255, 255, .95), 0 0 10px rgba(34, 211, 238, .85); animation: sbShimmer 1.6s linear infinite; }
+@keyframes sbShimmer { from { background-position: 0% 0; } to { background-position: 200% 0; } }
+@media (prefers-reduced-motion: reduce) { .stat-row .sbar .sb-l4 { animation: none; } }
+.stat-row .sv.sv-t2 { color: #fbbf24; }
+.stat-row .sv.sv-t3 { color: #f472b6; }
+.stat-row .sv.sv-t4 { color: #34d399; }
+.stat-row .sb-x { flex: 0 0 auto; box-sizing: border-box; min-width: 17px; text-align: center; font-size: 8.5px; font-weight: 900; line-height: 1; padding: 2px 4px; border-radius: 5px; letter-spacing: -.02em; white-space: nowrap; }
+.stat-row .sb-x0 { visibility: hidden; padding: 2px 0; text-align: left; }
+.stat-row .sb-x2 { color: #2a1700; background: linear-gradient(135deg, #fde68a, #f59e0b); box-shadow: 0 0 5px rgba(251, 191, 36, .45); }
+.stat-row .sb-x3 { color: #fff; background: linear-gradient(135deg, #a855f7, #ec4899); box-shadow: 0 0 5px rgba(236, 72, 153, .5); }
+.stat-row .sb-x4 { color: #032a22; background: linear-gradient(135deg, #67e8f9, #34d399); box-shadow: 0 0 5px rgba(34, 211, 238, .5); }
 .cd-tabs { display: flex; gap: 6px; margin-top: 12px; }
 .cd-tabs .chip { flex: 1; text-align: center; }
 .cd-body { margin-top: 10px; background: rgba(255, 255, 255, .03); border: 1px solid var(--line); border-radius: 12px; padding: 11px; }

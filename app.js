@@ -1,5 +1,5 @@
 /* =====================================================================
-   KBO경영 - 더 레전드 — v1.4.1
+   KBO경영 - 더 레전드 — v1.4.2
    1982~2026 시즌별 카드 감독 시뮬레이션 (vanilla JS, no build step)
    데이터: data/teams.json, data/players.json
    저장: localStorage 'kbo_legend_save_v1'
@@ -10,7 +10,7 @@
   /* ------------------------------------------------------------------
      1. 상수 / 확률표 / 비용표
      ------------------------------------------------------------------ */
-  var VERSION = 'v1.4.1';
+  var VERSION = 'v1.4.2';
   var SAVE_KEY = 'kbo_legend_save_v1';
 
   var STAR_COEF = [0.70, 0.78, 0.86, 0.93, 1.00];        // ★1~★5 능력치 계수
@@ -283,6 +283,16 @@
 
   // 패치노트
   var PATCH_NOTES = [
+    {
+      version: 'v1.4.2', date: '2026-12-29', title: '상세 스탯 100 돌파 — 다중 겹침 게이지 바 (101~200 골드 · 201~300 마젠타 · 301+ 에메랄드)!',
+      items: [
+        '📊 <b>상세 스탯 다중 겹침 게이지 바</b> — 능력치가 <b>100을 넘으면</b> 기본 게이지 바가 <b>100% 꽉 찬 채로</b> 남고, 그 위에 <b>처음부터 다시 다른 색 바</b>가 <b>(능력치 − 100)%</b> 만큼 겹쳐 그려집니다. 예: <b>150</b> → 기본 바 꽉 참 + <b>골드 바 50%</b>!',
+        '💥 <b>200 초과 → 3층 마젠타 바</b> — 201~300 구간은 2층(골드) 바가 꽉 찬 위에 <b>보랏빛·마젠타 바</b>가 <b>(능력치 − 200)%</b> 만큼 덮어씌워집니다. 예: <b>250</b> → 골드 바 100% + 마젠타 바 50%!',
+        '🌈 <b>300 초과 → 4층 에메랄드 바</b> — 301 이상은 3층 바가 꽉 찬 위에 <b>청록·에메랄드 무지개 바</b>가 <b>(능력치 − 300)%</b> 로 반짝입니다(400 이상은 100% 고정). 각 층은 밝은 테두리와 발광으로 겹침 경계가 선명하게 보입니다.',
+        '🔢 <b>고티어 숫자 강조 + ×2 · ×3 · ×4 배지</b> — 101 이상 숫자는 <b>골드</b> + <b>×2</b>, 201 이상은 <b>마젠타</b> + <b>×3</b>, 301 이상은 <b>에메랄드</b> + <b>×4</b> 배지로 표시됩니다. 정확한 숫자 값은 바 옆에 그대로 보입니다.',
+        '📍 <b>적용 화면</b> — <b>카드 상세 모달(능력치 탭)</b> · <b>성장 화면 능력치 미리보기</b>(훈련 · 강화 · 훈련 돌파 · 한계 돌파 · 특훈 · 잠재력) · <b>도감 카드 상세</b> 모두 이 겹침 게이지 바를 사용합니다. 기존 저장은 그대로 이어서 플레이합니다.'
+      ]
+    },
     {
       version: 'v1.4.1', date: '2026-12-29', title: '잠재력 배지 던전 — 내 팀 OVR이 단계 OVR보다 높아야 도전!',
       items: [
@@ -2930,6 +2940,38 @@
     return h;
   }
 
+  /* ------------------------------------------------------------------
+     v1.4.2 — 다중 겹침 스탯 게이지 바 (100 단위 레이어)
+     0~100   : 1층 기본 바(파랑→골드) val%
+     101~200 : 1층 100% 꽉 참 + 2층 골드 바 (val-100)%
+     201~300 : 2층 100% 꽉 참 + 3층 마젠타 바 (val-200)%
+     301+    : 3층 100% 꽉 참 + 4층 에메랄드 바 (val-300)% (400+ 100% 고정)
+     ------------------------------------------------------------------ */
+  function statTierOf(val) {
+    var v = Number(val) || 0;
+    if (v > 300) return 4;
+    if (v > 200) return 3;
+    if (v > 100) return 2;
+    return 1;
+  }
+  function statBarHtml(val, extraClass) {
+    var v = Math.max(0, Number(val) || 0), tier = statTierOf(v);
+    var h = '<span class="sbar sb-t' + tier + (extraClass ? ' ' + extraClass : '') + '" data-val="' + v + '" data-tier="' + tier + '">';
+    h += '<i class="sb-l sb-l1" style="width:' + r1(Math.min(v, 100)) + '%"></i>';
+    if (tier >= 2) h += '<i class="sb-l sb-l2" style="width:' + r1(Math.min(Math.max(v - 100, 0), 100)) + '%"></i>';
+    if (tier >= 3) h += '<i class="sb-l sb-l3" style="width:' + r1(Math.min(Math.max(v - 200, 0), 100)) + '%"></i>';
+    if (tier >= 4) h += '<i class="sb-l sb-l4" style="width:' + r1(Math.min(Math.max(v - 300, 0), 100)) + '%"></i>';
+    h += '</span>';
+    return h;
+  }
+  function statTierCls(val) { var t = statTierOf(val); return t > 1 ? ' sv-t' + t : ''; }
+  function statTierTag(val) {
+    var t = statTierOf(val);
+    if (t < 2) return '<span class="sb-x sb-x0" aria-hidden="true"></span>';   // 자리 유지 — 모든 행의 바 길이를 같게
+    var tip = t === 2 ? '101~200 — 2층 골드 겹침 바' : t === 3 ? '201~300 — 3층 마젠타 겹침 바' : '301+ — 4층 에메랄드 겹침 바';
+    return '<span class="sb-x sb-x' + t + '" title="' + tip + '">×' + t + '</span>';
+  }
+
   function growStatPreview(title, k, afterFinal, afterOvr, note) {
     var keys = k.src.role === 'P' ? P_KEYS : B_KEYS;
     var h = '<div class="grow-preview"><div class="row between"><span class="pill">' + title + '</span>'
@@ -2938,10 +2980,10 @@
     keys.forEach(function (key) {
       var cur = k.final[key] || 0, aft = afterFinal[key] != null ? afterFinal[key] : cur;
       var delta = r1(aft - cur);
-      h += '<div class="stat-row"><span class="sl">' + STAT_NAME[key] + '</span><span class="sv">' + cur + '</span>'
-        + '<span class="gp-arrow">→</span><span class="sv gp-up">' + aft + '</span>'
+      h += '<div class="stat-row"><span class="sl">' + STAT_NAME[key] + '</span><span class="sv' + statTierCls(cur) + '">' + cur + '</span>'
+        + '<span class="gp-arrow">→</span><span class="sv gp-up' + statTierCls(aft) + '">' + aft + '</span>'
         + (delta ? '<span class="gp-delta">+' + delta + '</span>' : '')
-        + '<span class="sbar"><i style="width:' + clamp(aft, 0, 100) + '%"></i></span></div>';
+        + statBarHtml(aft) + statTierTag(aft) + '</div>';
     });
     h += '</div>' + (note ? '<div class="hint">' + note + '</div>' : '') + '</div>';
     return h;
@@ -3153,7 +3195,7 @@
     var statsHtml = '<div class="stat-grid">';
     keys.forEach(function (key) {
       var v = k.final[key] || 0;
-      statsHtml += '<div class="stat-row"><span class="sl">' + STAT_NAME[key] + '</span><span class="sv">' + v + '</span><span class="sbar"><i style="width:' + clamp(v, 0, 100) + '%"></i></span></div>';
+      statsHtml += '<div class="stat-row"><span class="sl">' + STAT_NAME[key] + '</span><span class="sv' + statTierCls(v) + '">' + v + '</span>' + statBarHtml(v) + statTierTag(v) + '</div>';
     });
     statsHtml += '</div>';
 
@@ -3599,7 +3641,7 @@
     var stats = '<div class="stat-grid">';
     keys.forEach(function (k) {
       var sv = d.cardType === 'live' ? r1((d.stats[k] || 0) * liveMult) : (d.stats[k] || 0);
-      stats += '<div class="stat-row"><span class="sl">' + STAT_NAME[k] + '</span><span class="sv">' + sv + '</span><span class="sbar"><i style="width:' + clamp(sv, 0, 100) + '%"></i></span></div>';
+      stats += '<div class="stat-row"><span class="sl">' + STAT_NAME[k] + '</span><span class="sv' + statTierCls(sv) + '">' + sv + '</span>' + statBarHtml(sv) + statTierTag(sv) + '</div>';
     });
     stats += '</div>';
     var body = '<div class="cd-top"><div class="cd-card">' + dataCardHtml(d, false, '') + '</div><div class="cd-info">'
@@ -5089,7 +5131,10 @@
     potStart: startPotMatch, showPotResultModal: showPotResultModal, pagePotDungeon: pagePotDungeon,
     // v1.4.1 검증용 — 잠재력 던전 OVR 해금
     potTeamOvr: potTeamOvr, potStageOvrOk: potStageOvrOk, potStageOpen: potStageOpen, potOvrLockMsg: potOvrLockMsg,
-    playModeModalHtml: playModeModalHtml, openPlayModal: openPlayModal, viewHome: viewHome
+    playModeModalHtml: playModeModalHtml, openPlayModal: openPlayModal, viewHome: viewHome,
+    // v1.4.2 검증용 — 다중 겹침 스탯 게이지 바
+    statBarHtml: statBarHtml, statTierOf: statTierOf, statTierTag: statTierTag, statTierCls: statTierCls,
+    growStatPreview: growStatPreview, renderCardModal: renderCardModal
   };
 
 })(window);
