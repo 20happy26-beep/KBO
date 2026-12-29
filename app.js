@@ -1,5 +1,5 @@
 /* =====================================================================
-   KBO경영 - 더 레전드 — v1.2.3
+   KBO경영 - 더 레전드 — v1.3.0
    1982~2026 시즌별 카드 감독 시뮬레이션 (vanilla JS, no build step)
    데이터: data/teams.json, data/players.json
    저장: localStorage 'kbo_legend_save_v1'
@@ -10,7 +10,7 @@
   /* ------------------------------------------------------------------
      1. 상수 / 확률표 / 비용표
      ------------------------------------------------------------------ */
-  var VERSION = 'v1.2.3';
+  var VERSION = 'v1.3.0';
   var SAVE_KEY = 'kbo_legend_save_v1';
 
   var STAR_COEF = [0.70, 0.78, 0.86, 0.93, 1.00];        // ★1~★5 능력치 계수
@@ -65,6 +65,22 @@
   var ENH_STAT_GAIN = 2;                    // 강화 1단계당 총 능력치 +2
   var ENH_MAX_BASE = 5;                     // 기본 최대 강화 +5
   var LB_MAX = 5;                           // 한계 돌파 최대 5회 (+5 → +10)
+  // v1.3.0 — 선수관리 5칸 허브: 훈련 돌파(최대 훈련 확장) · 특훈(전 능력치 각성)
+  var TRAIN_BREAK_MAX = 5;                  // 훈련 돌파 최대 5회 (+2 최대 훈련 LV 씩 → 최대 +10)
+  var TRAIN_BREAK_STEP = 2;                 // 1회당 최대 훈련 LV 상승
+  var TRAIN_BREAK_PT = 2000;                // 훈련 돌파 포인트 = 2000 × (n+1) · 돌파권 1장 또는 같은 선수 카드 1장
+  var SPECIAL_MAX = 5;                      // 특훈 최대 Lv.5
+  var SPECIAL_STAT_GAIN = 2;                // 특훈 1레벨당 모든 능력치 +2
+  var SPECIAL_PT = 3000;                    // 특훈 포인트 = 3000 × (다음 레벨)
+  var SPECIAL_COIN = 5;                     // 특훈 재료 대체: 레전드 코인 5개 (또는 돌파권 1장 / 같은 선수 카드 1장)
+  var GROW_MODES = {
+    train:      { label: '훈련',    ico: '🎴', sub: '능력치 레벨업',   desc: '훈련카드로 경험치를 채우고 포인트로 레벨업 — 레벨당 총 능력치 +' + TRAIN_STAT_GAIN },
+    enh:        { label: '강화',    ico: '⚒',  sub: '강화 수치 상승',   desc: '강화카드로 성공률을 높이고 +1 → +' + (ENH_MAX_BASE + LB_MAX) + ' 까지 강화' },
+    trainBreak: { label: '훈련 돌파', ico: '📈', sub: '최대 훈련 확장',   desc: '최대 훈련 레벨 +' + TRAIN_BREAK_STEP + ' — 최대 ' + TRAIN_BREAK_MAX + '회 (' + (TRAIN_BREAK_STEP * TRAIN_BREAK_MAX) + ' LV 확장)' },
+    limit:      { label: '한계 돌파', ico: '🔓', sub: '최대 강화 확장',   desc: '최대 강화 +1 · 최대 훈련 +2 — 최대 ' + LB_MAX + '회 (+' + (ENH_MAX_BASE + LB_MAX) + ' 강화)' },
+    special:    { label: '특훈',    ico: '🌟', sub: '특수 능력치 각성', desc: '특훈 Lv.0 → 5 — 레벨당 모든 능력치 +' + SPECIAL_STAT_GAIN + ' (최대 +' + (SPECIAL_STAT_GAIN * SPECIAL_MAX) + ')' }
+  };
+  var GROW_MODE_ORDER = ['train', 'trainBreak', 'enh', 'limit', 'special'];
 
   // 스카우트 가격 (원) — v1.2.3: 스카우트는 라이브 · 시즌 무작위 · 임팩트 3종만 (골든글러브 삭제!)
   var SCOUT_COST = { live: 8000000, season: 8000000, impact: 12000000 };
@@ -240,6 +256,18 @@
 
   // 패치노트
   var PATCH_NOTES = [
+    {
+      version: 'v1.3.0', date: '2026-12-29', title: '선수관리 5칸 성장 허브 · 훈련 돌파 · 특훈 각성!',
+      items: [
+        '🃏 <b>선수관리 탭 전면 개편 — 5칸 성장 허브</b> — 선수관리 탭을 열면 <b>훈련 · 훈련 돌파 · 강화 · 한계 돌파 · 특훈</b> 5칸 그리드가 나옵니다. 왼쪽 세로 <b>훈련 → 강화</b>, 가운데 세로 <b>훈련 돌파 → 한계 돌파</b>, 오른쪽은 두 줄을 꽉 채우는 <b>특훈</b> 큰 칸!',
+        '👉 <b>칸을 누르면 보유 선수 카드가 전부 열립니다</b> — 전체 / 타자 / 투수 · 카드 종류(라이브·임팩트·시그니처·골든글러브·올스타·국가대표) 필터와 <b>OVR 높은 순 / 연도 최신 순</b> 정렬로 모든 보유 카드 중 한 명을 고르면, 그 선수의 해당 성장 화면으로 바로 들어갑니다.',
+        '📈 <b>훈련 돌파 (신규)</b> — 최대 훈련 레벨을 <b>+2씩 확장</b> (최대 5회 · +10 LV). 비용은 <b>포인트 2,000 × 회차 + 돌파권 1장 또는 같은 선수 다른 카드 1장</b>. 1회차 2,000P → 5회차 10,000P. 최대 훈련은 ★별 기본 + 한계 돌파 + 훈련 돌파로 계산됩니다.',
+        '🌟 <b>특훈 (신규)</b> — <b>Lv.0 → 5</b>, 레벨당 <b>모든 능력치 +2</b> (최대 +10). 비용은 <b>포인트 3,000 × 다음 레벨 + (같은 선수 다른 카드 1장 / 돌파권 1장 / 레전드 코인 5개)</b>. 특훈한 카드에는 금빛·보랏빛 <b>특훈 Lv.X</b> 배지가 붙습니다!',
+        '🔎 <b>성장 화면에서 바로 확인</b> — 각 성장 화면은 선택 선수 카드와 현재 능력치를 보여 주고, <b>능력치 미리보기(현재 → 이후, OVR 변화)</b>를 실시간 표시합니다. 화면 아래 칩으로 같은 선수의 다른 성장으로 바로 이동할 수 있습니다.',
+        '⚡ <b>카드 상세 모달 유지 + 빠른 성장</b> — 홈 팀 에이스 카드·라인업에서 카드를 눌러 여는 기존 상세 모달은 그대로 동작하며, 능력치 탭에 <b>5칸 성장 화면으로 바로가기</b> 버튼이 추가되었습니다.',
+        '🔁 <b>기존 저장 자동 호환</b> — v1.2.3 저장의 모든 카드에 <b>훈련 돌파(0~5) · 특훈(0~5)</b> 기본값을 자동으로 채워 잃는 카드 없이 이어서 플레이합니다.'
+      ]
+    },
     {
       version: 'v1.2.3', date: '2026-12-29', title: '특별 소집 통일 · 업적 3탭 · 우승 레전드 승부 이벤트 · 특별 상점!',
       items: [
@@ -505,7 +533,7 @@
      4. 저장
      ------------------------------------------------------------------ */
   var save = null;
-  var ui = { tab: 'home', roster: { role: 'all', type: 'all', team: 'all' }, league: { sub: 'stand', myOnly: false }, dex: { type: 'all', team: 'all', year: 'all', star: 'all', limit: 120 }, mgmt: { sub: 'dex' }, shop: { sub: 'normal' }, call: { tab: 'national' }, ach: { tab: 'exp' }, modal: null, page: null, ob: { step: 1, manager: '', teamId: null, rep: null } };
+  var ui = { tab: 'home', roster: { role: 'all', type: 'all', team: 'all', view: 'hub', mode: null, sort: 'ovr', uid: null }, league: { sub: 'stand', myOnly: false }, dex: { type: 'all', team: 'all', year: 'all', star: 'all', limit: 120 }, mgmt: { sub: 'dex' }, shop: { sub: 'normal' }, call: { tab: 'national' }, ach: { tab: 'exp' }, modal: null, page: null, ob: { step: 1, manager: '', teamId: null, rep: null } };
 
   function defaultRes() { return { pt: 20000, cash: 40000000, tc: 6, hc: 4, lb: 2, tk: 1, lc: 0, lbox: 0, gbadge: 0, abadge: 0 }; }
   function defaultStat() { return { games: 0, wins: 0, losses: 0, draws: 0, trains: 0, enhances: 0, autoLineup: 0, scouts: 0, national: 0, champs: 0, ggcall: 0, ascall: 0, impact: 0, attends: 0, eventPlays: 0, maxRank: 0 }; }
@@ -577,7 +605,12 @@
       Object.keys(dRes).forEach(function (k) { if (typeof s.res[k] !== 'number' || isNaN(s.res[k])) s.res[k] = dRes[k]; });
       s.roster = (s.roster || []).filter(function (c) { return c && DATA.cardByUid[c.card]; });
       // v1.2.1 — 모든 카드 성급은 데이터 카드의 고정 성급으로 맞춘다
-      s.roster.forEach(function (c) { c.star = DATA.cardByUid[c.card].star; s.dex[c.card] = true; });
+      // v1.3.0 — 훈련 돌파(trainCapBonus 0~5) · 특훈(spTrainLv 0~5) 기본값 마이그레이션
+      s.roster.forEach(function (c) {
+        c.star = DATA.cardByUid[c.card].star; s.dex[c.card] = true;
+        c.trainCapBonus = (typeof c.trainCapBonus === 'number' && !isNaN(c.trainCapBonus)) ? clamp(Math.floor(c.trainCapBonus), 0, TRAIN_BREAK_MAX) : 0;
+        c.spTrainLv = (typeof c.spTrainLv === 'number' && !isNaN(c.spTrainLv)) ? clamp(Math.floor(c.spTrainLv), 0, SPECIAL_MAX) : 0;
+      });
       s.lineup = s.lineup || { batters: [null, null, null, null, null, null, null, null, null], sp: [null, null, null, null, null], rp: [null, null] };
       if (!s.lineup.batters || s.lineup.batters.length !== 9) s.lineup.batters = [null, null, null, null, null, null, null, null, null];
       if (!s.lineup.sp || s.lineup.sp.length !== 5) s.lineup.sp = [null, null, null, null, null];
@@ -615,7 +648,7 @@
     var d = DATA.cardByUid[cardUid];
     if (!d || !save) return null;
     // v1.2.1 — 모든 카드 성급 고정 (라이브도 카드별 ★1~★5 별도 카드 · 승급 없음)
-    var card = { uid: 'c' + (save.nextUid++), card: cardUid, star: d.star, lv: 0, exp: 0, enh: 0, enhAlloc: [], trainAlloc: [], limitLv: 0, failStreak: 0 };
+    var card = { uid: 'c' + (save.nextUid++), card: cardUid, star: d.star, lv: 0, exp: 0, enh: 0, enhAlloc: [], trainAlloc: [], limitLv: 0, trainCapBonus: 0, spTrainLv: 0, failStreak: 0 };
     save.roster.push(card);
     save.dex[cardUid] = true;
     return card;
@@ -650,12 +683,16 @@
     // 강화 능력치
     var eAlloc = c.enhAlloc || [];
     for (i = 0; i < eAlloc.length; i++) { for (k in eAlloc[i]) if (final[k] != null) final[k] = r1(final[k] + (eAlloc[i][k] || 0)); }
+    // v1.3.0 — 특훈: 레벨당 모든 능력치 +SPECIAL_STAT_GAIN
+    var spLv = clamp(Math.floor(c.spTrainLv || 0), 0, SPECIAL_MAX);
+    if (spLv > 0) { for (i = 0; i < keys.length; i++) { k = keys[i]; final[k] = r1(final[k] + SPECIAL_STAT_GAIN * spLv); } }
     for (i = 0; i < keys.length; i++) { k = keys[i]; ovrSum += final[k] * w[k]; }
-    var maxTrain = STAR_MAX_TRAIN[star - 1] + 2 * (c.limitLv || 0);
+    var capBonus = clamp(Math.floor(c.trainCapBonus || 0), 0, TRAIN_BREAK_MAX);
+    var maxTrain = STAR_MAX_TRAIN[star - 1] + 2 * (c.limitLv || 0) + TRAIN_BREAK_STEP * capBonus;
     var maxEnh = ENH_MAX_BASE + (c.limitLv || 0);
     return {
       src: src, type: type, spec: spec, star: star, base: base, final: final, ovr: Math.round(ovrSum),
-      maxTrain: maxTrain, maxEnh: maxEnh,
+      maxTrain: maxTrain, maxEnh: maxEnh, trainCapBonus: capBonus, spTrainLv: spLv,
       trainReq: TRAIN_REQ_BASE + 90 * c.lv,
       atMaxTrain: (c.lv || 0) >= maxTrain, atMaxEnh: (c.enh || 0) >= maxEnh,
       protect: spec.protect
@@ -667,7 +704,7 @@
     // 가짜 계산용 (미리보기) — v1.2.1 성급 고정
     var d = DATA.cardByUid[dataUid];
     if (!d) return null;
-    return { uid: '_', card: dataUid, star: d.star, lv: 0, exp: 0, enh: 0, enhAlloc: [], trainAlloc: [], limitLv: 0, failStreak: 0, role: d.role };
+    return { uid: '_', card: dataUid, star: d.star, lv: 0, exp: 0, enh: 0, enhAlloc: [], trainAlloc: [], limitLv: 0, trainCapBonus: 0, spTrainLv: 0, failStreak: 0, role: d.role };
   }
 
   /* ------------------------------------------------------------------
@@ -1493,6 +1530,84 @@
     return { ok: true, limitLv: c.limitLv, maxEnh: ENH_MAX_BASE + c.limitLv, usedCard: '돌파권' };
   }
 
+  /* ---- v1.3.0 훈련 돌파 / 특훈 ---- */
+  // 미리보기용 고정 분배(나머지는 앞쪽 능력치부터 1씩) — 실제 레벨업 분배와 같은 비중
+  function allocWeightedFixed(total, src) {
+    var keys = src.role === 'P' ? P_KEYS : B_KEYS;
+    var w = src.role === 'P' ? P_WEIGHT : B_WEIGHT;
+    var out = {}, left = total;
+    var ws = keys.map(function (k) { return (src.stats[k] || 40) * w[k]; });
+    var sum = ws.reduce(function (a, b) { return a + b; }, 0) || 1;
+    keys.forEach(function (k, i) { var v = Math.floor(total * ws[i] / sum); out[k] = v; left -= v; });
+    var idx = 0;
+    while (left > 0) { var k2 = keys[idx % keys.length]; out[k2] = (out[k2] || 0) + 1; left--; idx++; }
+    return out;
+  }
+  function previewOvr(src, finalStats) {
+    var keys = src.role === 'P' ? P_KEYS : B_KEYS;
+    var w = src.role === 'P' ? P_WEIGHT : B_WEIGHT;
+    var sum = 0;
+    for (var i = 0; i < keys.length; i++) sum += (finalStats[keys[i]] || 0) * w[keys[i]];
+    return Math.round(sum);
+  }
+
+  // 훈련 돌파 — 최대 훈련 LV +2 (최대 5회 → +10). 비용: 포인트 2,000×(n+1) + 돌파권 1장 또는 같은 선수 다른 카드 1장
+  function trainBreakCost(n) { return TRAIN_BREAK_PT * (n + 1); }
+  function actTrainBreak(uid, matUid) {
+    var c = findCard(uid); if (!c) return { ok: false, msg: '카드를 찾을 수 없습니다.' };
+    var n = clamp(Math.floor(c.trainCapBonus || 0), 0, TRAIN_BREAK_MAX);
+    if (n >= TRAIN_BREAK_MAX) return { ok: false, msg: '훈련 돌파 최대 (' + TRAIN_BREAK_MAX + '회) 달성!' };
+    var cost = trainBreakCost(n);
+    if ((save.res.pt || 0) < cost) return { ok: false, msg: '포인트가 부족합니다. (필요 P ' + fmtInt(cost) + ')' };
+    var usedCard = '';
+    if (matUid) {
+      var m = findCard(matUid);
+      if (!m || m.uid === c.uid) return { ok: false, msg: '재료 카드가 올바르지 않습니다.' };
+      if (srcOf(m).name !== srcOf(c).name) return { ok: false, msg: '훈련 돌파 재료는 같은 선수의 다른 카드여야 합니다.' };
+      usedCard = srcOf(m).year + ' ' + srcOf(m).name;
+      removeCard(matUid);
+    } else {
+      if ((save.res.lb || 0) < 1) return { ok: false, msg: '돌파권이 없거나 같은 선수 카드가 필요합니다.' };
+      save.res.lb -= 1; usedCard = '돌파권';
+    }
+    save.res.pt -= cost;
+    var beforeMax = cardCalc(c).maxTrain;
+    c.trainCapBonus = n + 1;
+    var k2 = cardCalc(c);
+    saveGame();
+    return { ok: true, trainCapBonus: c.trainCapBonus, cost: cost, usedCard: usedCard, maxTrainBefore: beforeMax, maxTrain: k2.maxTrain };
+  }
+
+  // 특훈 — Lv.0 → 5, 레벨당 모든 능력치 +2. 비용: 포인트 3,000×다음레벨 + (같은 선수 카드 1장 / 돌파권 1장 / 레전드 코인 5개)
+  function specialTrainCost(lv) { return SPECIAL_PT * (lv + 1); }
+  function actSpecialTrain(uid, method, matUid) {
+    var c = findCard(uid); if (!c) return { ok: false, msg: '카드를 찾을 수 없습니다.' };
+    var lv = clamp(Math.floor(c.spTrainLv || 0), 0, SPECIAL_MAX);
+    if (lv >= SPECIAL_MAX) return { ok: false, msg: '특훈 최대 Lv.' + SPECIAL_MAX + ' 달성!' };
+    var cost = specialTrainCost(lv);
+    if ((save.res.pt || 0) < cost) return { ok: false, msg: '포인트가 부족합니다. (필요 P ' + fmtInt(cost) + ')' };
+    var used = '', src = srcOf(c);
+    if (method === 'card') {
+      var m = findCard(matUid);
+      if (!m || m.uid === c.uid) return { ok: false, msg: '재료 카드가 올바르지 않습니다.' };
+      if (srcOf(m).name !== src.name) return { ok: false, msg: '특훈 재료는 같은 선수(' + src.name + ')의 다른 카드여야 합니다.' };
+      used = srcOf(m).year + ' ' + srcOf(m).name;
+      removeCard(matUid);
+    } else if (method === 'coin') {
+      if ((save.res.lc || 0) < SPECIAL_COIN) return { ok: false, msg: '레전드 코인이 부족합니다. (필요 ' + SPECIAL_COIN + '개)' };
+      save.res.lc -= SPECIAL_COIN; used = '레전드 코인 ' + SPECIAL_COIN + '개';
+    } else {
+      if ((save.res.lb || 0) < 1) return { ok: false, msg: '돌파권이 없거나 같은 선수 카드 / 레전드 코인이 필요합니다.' };
+      save.res.lb -= 1; used = '돌파권';
+    }
+    save.res.pt -= cost;
+    var before = cardCalc(c);
+    c.spTrainLv = lv + 1;
+    var after = cardCalc(c);
+    saveGame();
+    return { ok: true, spTrainLv: c.spTrainLv, cost: cost, used: used, ovrBefore: before.ovr, ovrAfter: after.ovr, gain: SPECIAL_STAT_GAIN };
+  }
+
   /* ---- v1.2.3 특별 소집 (국가대표 · 골든글러브 · 올스타 통일) ---- */
   function callMapOf(kind) {
     if (kind === 'national') return DATA.nationalByName;
@@ -1536,7 +1651,7 @@
     // 기본 카드를 대상 카드(국가대표/골든글러브/올스타 ★5)로 변환 (성장 정보 초기화)
     var idx = -1; for (i = 0; i < save.roster.length; i++) if (save.roster[i].uid === baseUid) { idx = i; break; }
     if (idx < 0) return { ok: false, msg: '기본 카드를 찾을 수 없습니다.' };
-    save.roster[idx] = { uid: c.uid, card: d.uid, star: d.star || 5, lv: 0, exp: 0, enh: 0, enhAlloc: [], trainAlloc: [], limitLv: 0, failStreak: 0 };
+    save.roster[idx] = { uid: c.uid, card: d.uid, star: d.star || 5, lv: 0, exp: 0, enh: 0, enhAlloc: [], trainAlloc: [], limitLv: 0, trainCapBonus: 0, spTrainLv: 0, failStreak: 0 };
     save.dex[d.uid] = true;
     if (kind === 'national') save.stat.national = (save.stat.national || 0) + 1;
     else if (kind === 'gg') save.stat.ggcall = (save.stat.ggcall || 0) + 1;
@@ -1816,7 +1931,7 @@
     return '<div class="c-fb-initial" style="font-size:' + fbNameSize(n.length, maxPx) + 'px">' + esc(n) + '</div>';
   }
 
-  function cardHtml(c, size) {
+  function cardHtml(c, size, actOverride) {
     var src = srcOf(c); if (!src) return '';
     var k = cardCalc(c);
     var spec = CARD_TYPES[src.cardType];
@@ -1828,12 +1943,13 @@
     var starsHtml = '<div class="c-stars">' + stars(c.star) + '</div>';
     var enh = c.enh > 0 ? '<span class="c-enh">+' + c.enh + '</span>' : '';
     var lv = c.lv > 0 ? '<span class="c-lv">LV ' + c.lv + '</span>' : '';
-    return '<div class="' + cls + (noimg ? ' noimg' : '') + '" style="--tc:' + tc + ';--tc2:' + tc2 + '" data-act="card" data-uid="' + c.uid + '">'
+    var sp = (c.spTrainLv || 0) > 0 ? '<span class="c-sp">특훈 Lv.' + (c.spTrainLv || 0) + '</span>' : '';
+    return '<div class="' + cls + (noimg ? ' noimg' : '') + '" style="--tc:' + tc + ';--tc2:' + tc2 + '" data-act="' + (actOverride || 'card') + '" data-uid="' + c.uid + '">'
       + '<div class="c-art">' + img + '</div>'
       + '<div class="c-fb">' + fbNameHtml(src.name, 30) + '<div class="c-fb-num">' + esc(src.year) + ' · ' + esc(teamShort(src.teamId)) + '</div></div>'
       + '<div class="c-shine"></div><div class="c-shade"></div>'
       + '<div class="c-top"><span class="c-type">' + spec.tag + '</span><span class="c-ovr"><small>OVR</small><b>' + k.ovr + '</b></span></div>'
-      + starsHtml + '<div class="c-year">' + src.year + '</div>' + lv + enh
+      + starsHtml + '<div class="c-year">' + src.year + '</div>' + lv + enh + sp
       + '<div class="c-pos">' + src.pos + '</div>'
       + '<div class="c-bottom"><div class="c-name ' + nameLenCls(src.name) + '">' + esc(src.name) + '</div><div class="c-team">' + esc(teamShort(src.teamId)) + ' · ' + spec.name + '</div></div>'
       + '</div>';
@@ -1918,8 +2034,28 @@
       ui.page = null;
       var pr = byId('pageRoot'); if (pr) { pr.hidden = true; pr.innerHTML = ''; }
     }
+    // v1.3.0 — 하단 선수관리 탭을 다시 누르면 항상 5칸 허브부터
+    if (t === 'roster') { ui.roster.view = 'hub'; ui.roster.mode = null; ui.roster.uid = null; }
     ui.tab = t; render();
   }
+
+  // v1.3.0 — 선수관리 허브/선수 선택/성장 화면은 탭 안에서 전환한다 (스크롤 유지)
+  // 카드 상세 모달이 열려 있으면 모달 조작으로 간주해 모달을 다시 그린다.
+  function isGrowthUi() {
+    if (!(save && ui.tab === 'roster' && ui.roster.view === 'grow' && ui.roster.uid && findCard(ui.roster.uid))) return false;
+    try { if (document.body && document.body.classList && document.body.classList.contains('modal-open')) return false; } catch (e) {}
+    return true;
+  }
+  function refreshRosterView() {
+    if (!save || ui.tab !== 'roster') { render(); return; }
+    var view = byId('view'); if (view) view.innerHTML = viewRoster();
+    updateHeader();
+  }
+  function refreshActiveGrowth() {
+    if (isGrowthUi()) refreshRosterView();
+    else { renderCardModal(); updateHeader(); }
+  }
+  function activeGrowthUid() { return isGrowthUi() ? ui.roster.uid : cdState.uid; }
 
   /* ------------------------------------------------------------------
      15. 온보딩
@@ -2238,43 +2374,264 @@
   /* ------------------------------------------------------------------
      17. 선수단
      ------------------------------------------------------------------ */
+  /* ------------------------------------------------------------------
+     17. 선수관리 — v1.3.0: 5칸 성장 허브 → 보유 선수 선택 → 성장 화면
+     ------------------------------------------------------------------ */
+  function growthTileHtml(mode) {
+    var m = GROW_MODES[mode];
+    if (!m) return '';
+    return '<button type="button" class="gh-tile gh-' + mode + '" data-act="growth-tile" data-mode="' + mode + '">'
+      + '<span class="gh-ico" aria-hidden="true">' + m.ico + '</span>'
+      + '<span class="gh-title">' + m.label + '</span>'
+      + '<span class="gh-sub">' + m.sub + '</span>'
+      + '</button>';
+  }
+
   function viewRoster() {
+    var r = ui.roster;
+    if (!r.view) r.view = 'hub';
+    if (r.view === 'grow') {
+      if (!r.uid || !findCard(r.uid)) { r.view = 'pick'; r.uid = null; }
+      else if (!GROW_MODES[r.mode]) { r.view = 'hub'; r.mode = null; r.uid = null; }
+    }
+    if (r.view === 'pick' && r.mode !== 'browse' && !GROW_MODES[r.mode]) { r.view = 'hub'; r.mode = null; }
+    if (r.view === 'pick') return viewRosterPicker();
+    if (r.view === 'grow') return viewRosterGrow();
+    return viewGrowthHub();
+  }
+
+  function viewGrowthHub() {
+    var h = '<div class="page-head"><h1>🃏 선수관리</h1><div class="page-sub">보유 카드 <b>' + save.roster.length + '장</b> · 도감 <b>' + fmtInt(Object.keys(save.dex).length) + ' / ' + fmtInt(DATA.cards.length) + '</b></div></div>';
+    h += '<div class="growth-hub-wrap"><div class="hub-lead"><b>어떤 성장으로 들어갈까요?</b><span>칸을 누르면 보유 선수 카드가 모두 열립니다</span></div>';
+    h += '<div class="growth-hub">'
+      + growthTileHtml('train')
+      + growthTileHtml('trainBreak')
+      + growthTileHtml('special')
+      + growthTileHtml('enh')
+      + growthTileHtml('limit')
+      + '</div></div>';
+    h += '<div class="growth-res">'
+      + '<div class="gr-cell"><small>훈련카드</small><b>🎴 ' + fmtInt(save.res.tc || 0) + '</b></div>'
+      + '<div class="gr-cell"><small>강화카드</small><b>⚒ ' + fmtInt(save.res.hc || 0) + '</b></div>'
+      + '<div class="gr-cell"><small>돌파권</small><b>🔓 ' + fmtInt(save.res.lb || 0) + '</b></div>'
+      + '<div class="gr-cell"><small>포인트</small><b>P ' + fmtInt(save.res.pt || 0) + '</b></div>'
+      + '<div class="gr-cell"><small>레전드코인</small><b>🪙 ' + fmtInt(save.res.lc || 0) + '</b></div>'
+      + '</div>';
+    h += '<button type="button" class="btn btn-outline btn-block growth-browse" data-act="roster-browse">📋 전체 선수 목록 보기</button>';
+    return h;
+  }
+
+  function rosterPickerList() {
     var f = ui.roster;
     var list = save.roster.filter(function (c) {
       var s = srcOf(c); if (!s) return false;
       if (f.role !== 'all' && s.role !== f.role) return false;
       if (f.type !== 'all' && s.cardType !== f.type) return false;
-      if (f.team !== 'all' && s.teamId !== f.team) return false;
       return true;
     });
-    list.sort(function (a, b) { return cardOvr(b) - cardOvr(a) || b.star - a.star; });
+    if (f.sort === 'year') {
+      list.sort(function (a, b) {
+        var ya = srcOf(a).year || 0, yb = srcOf(b).year || 0;
+        return (yb - ya) || (cardOvr(b) - cardOvr(a)) || (b.star - a.star);
+      });
+    } else {
+      list.sort(function (a, b) { return cardOvr(b) - cardOvr(a) || b.star - a.star; });
+    }
+    return list;
+  }
 
-    var h = '<div class="page-head"><h1>🃏 선수관리</h1><div class="page-sub">보유 카드 <b>' + save.roster.length + '장</b> · 도감 <b>' + fmtInt(Object.keys(save.dex).length) + ' / ' + fmtInt(DATA.cards.length) + '</b></div></div>';
-    // role chips
+  function viewRosterPicker() {
+    var r = ui.roster;
+    var browsing = r.mode === 'browse';
+    var meta = browsing ? { ico: '📋', label: '전체 선수 목록', sub: '보유 카드 전체 보기' } : GROW_MODES[r.mode];
+    var list = rosterPickerList();
+    var h = '<div class="sub-topbar"><button type="button" class="backbtn" data-act="roster-back">← 선수관리</button></div>';
+    h += '<div class="page-head"><h1>' + meta.ico + ' ' + meta.label + '</h1><div class="page-sub">' + (browsing ? '카드를 누르면 상세 정보가 열립니다' : '보유 선수 카드를 눌러 <b>' + meta.label + '</b>(으)로 들어가세요') + ' · 총 <b>' + list.length + '</b>장</div></div>';
+    // 역할 필터: 전체 / 타자 / 투수
     h += '<div class="chip-row">'
-      + chip('roster-role', 'all', '전체', f.role) + chip('roster-role', 'B', '타자', f.role) + chip('roster-role', 'P', '투수', f.role)
+      + chip('rp-role', 'all', '전체', r.role) + chip('rp-role', 'B', '타자', r.role) + chip('rp-role', 'P', '투수', r.role)
       + '</div>';
-    // type chips (보유 수 표시)
+    // 카드 종류 필터 (보유 수 표시)
     var tcnt = {}; save.roster.forEach(function (c) { var s = srcOf(c); if (s) tcnt[s.cardType] = (tcnt[s.cardType] || 0) + 1; });
-    h += '<div class="chip-row"><button type="button" class="chip' + (f.type === 'all' ? ' on' : '') + '" data-act="roster-type" data-v="all">전체 종류 ' + save.roster.length + '</button>';
+    h += '<div class="chip-row"><button type="button" class="chip' + (r.type === 'all' ? ' on' : '') + '" data-act="rp-type" data-v="all">전체 종류 ' + save.roster.length + '</button>';
     TYPE_ORDER.forEach(function (t) {
-      h += '<button type="button" class="chip ct-' + t + (f.type === t ? ' on' : '') + '" data-act="roster-type" data-v="' + t + '">' + CARD_TYPES[t].name + ' ' + (tcnt[t] || 0) + '</button>';
+      h += '<button type="button" class="chip ct-' + t + (r.type === t ? ' on' : '') + '" data-act="rp-type" data-v="' + t + '">' + CARD_TYPES[t].name + ' ' + (tcnt[t] || 0) + '</button>';
     });
     h += '</div>';
-    // team chips (only teams present in roster)
-    var present = {}; save.roster.forEach(function (c) { var s = srcOf(c); if (s) present[s.teamId] = (present[s.teamId] || 0) + 1; });
-    h += '<div class="chip-row"><button type="button" class="chip' + (f.team === 'all' ? ' on' : '') + '" data-act="roster-team" data-v="all">전체 구단</button>';
-    DATA.teams.forEach(function (t) {
-      if (!present[t.id]) return;
-      h += '<button type="button" class="chip' + (f.team === t.id ? ' on' : '') + '" data-act="roster-team" data-v="' + t.id + '">' + esc(t.short) + ' ' + present[t.id] + '</button>';
-    });
-    h += '</div>';
-
-    h += '<div class="list-meta"><span>정렬: OVR 높은 순</span><span>' + list.length + '장</span></div>';
+    // 정렬: OVR / 연도
+    h += '<div class="chip-row rp-sort-row"><span class="rp-sort-lab">정렬</span>'
+      + '<button type="button" class="chip' + (r.sort !== 'year' ? ' on' : '') + '" data-act="rp-sort" data-v="ovr">OVR 높은 순</button>'
+      + '<button type="button" class="chip' + (r.sort === 'year' ? ' on' : '') + '" data-act="rp-sort" data-v="year">연도 최신 순</button>'
+      + '<span class="rp-count">' + list.length + '장</span></div>';
     if (!list.length) return h + '<div class="empty">조건에 맞는 카드가 없습니다.</div>';
-    h += '<div class="card-grid big">';
-    list.forEach(function (c) { h += cardHtml(c, 'big'); });
+    h += '<div class="card-grid big roster-pick-grid">';
+    list.forEach(function (c) { h += cardHtml(c, 'big', 'pick-card'); });
     h += '</div>';
+    return h;
+  }
+
+  function growStatPreview(title, k, afterFinal, afterOvr, note) {
+    var keys = k.src.role === 'P' ? P_KEYS : B_KEYS;
+    var h = '<div class="grow-preview"><div class="row between"><span class="pill">' + title + '</span>'
+      + '<span class="gp-ovr">OVR <b>' + k.ovr + '</b> <i>→</i> <b class="gp-up">' + afterOvr + '</b></span></div>'
+      + '<div class="stat-grid">';
+    keys.forEach(function (key) {
+      var cur = k.final[key] || 0, aft = afterFinal[key] != null ? afterFinal[key] : cur;
+      var delta = r1(aft - cur);
+      h += '<div class="stat-row"><span class="sl">' + STAT_NAME[key] + '</span><span class="sv">' + cur + '</span>'
+        + '<span class="gp-arrow">→</span><span class="sv gp-up">' + aft + '</span>'
+        + (delta ? '<span class="gp-delta">+' + delta + '</span>' : '')
+        + '<span class="sbar"><i style="width:' + clamp(aft, 0, 100) + '%"></i></span></div>';
+    });
+    h += '</div>' + (note ? '<div class="hint">' + note + '</div>' : '') + '</div>';
+    return h;
+  }
+
+  function viewRosterGrow() {
+    var r = ui.roster, c = findCard(r.uid);
+    var src = srcOf(c), k = cardCalc(c), mode = r.mode, meta = GROW_MODES[mode];
+    var keys = src.role === 'P' ? P_KEYS : B_KEYS;
+    var spec = CARD_TYPES[src.cardType];
+    var h = '<div class="sub-topbar"><button type="button" class="backbtn" data-act="roster-back">← 선수 목록</button></div>';
+    h += '<div class="page-head"><h1>' + meta.ico + ' ' + meta.label + '</h1><div class="page-sub">' + meta.sub + ' · ' + esc(src.name) + '</div></div>';
+    h += '<div class="grow-top cd-top"><div class="cd-card">' + cardHtml(c, 'big', 'growth-card') + '</div><div class="cd-info">'
+      + '<div class="cd-name">' + esc(src.name) + '</div>'
+      + '<div class="cd-meta">' + src.year + ' · ' + esc(teamShort(src.teamId)) + ' · ' + src.pos + ' (' + POS_NAME[src.pos] + ') · ' + spec.name + ' ' + stars(c.star) + '</div>'
+      + '<div class="cd-meta">카드 OVR <b style="color:var(--gold);font-size:16px">' + k.ovr + '</b></div>'
+      + '<div class="cd-meta">훈련 LV ' + (c.lv || 0) + '/' + k.maxTrain + ' · 강화 +' + (c.enh || 0) + '/' + k.maxEnh + ' · 한계 돌파 ' + (c.limitLv || 0) + '/' + LB_MAX + '</div>'
+      + (k.spTrainLv > 0 ? '<span class="grow-badge sp">🌟 특훈 Lv.' + k.spTrainLv + '</span>' : '')
+      + (k.trainCapBonus > 0 ? '<span class="grow-badge tb">📈 훈련 돌파 ' + k.trainCapBonus + '/' + TRAIN_BREAK_MAX + '</span>' : '')
+      + '</div></div>';
+    h += '<div class="grow-desc">' + meta.desc + '</div>';
+
+    if (mode === 'train') {
+      if (!k.atMaxTrain) {
+        var tAlloc = allocWeightedFixed(TRAIN_STAT_GAIN, src), tAfter = {};
+        keys.forEach(function (key) { tAfter[key] = r1((k.final[key] || 0) + (tAlloc[key] || 0)); });
+        h += growStatPreview('다음 훈련 LV ' + ((c.lv || 0) + 1) + ' 능력치 미리보기', k, tAfter, previewOvr(src, tAfter), '레벨업 시 총 능력치 +' + TRAIN_STAT_GAIN + ' (카드 능력치 비중에 따라 자동 분배)');
+      }
+      var need = Math.max(0, k.trainReq - c.exp);
+      var nCards = Math.min(save.res.tc || 0, Math.ceil(need / TRAIN_CARD_EXP) || 1);
+      var lvCost = 1000 * ((c.lv || 0) + 1);
+      h += '<div class="cd-body"><div class="row between"><b>훈련 LV ' + (c.lv || 0) + ' / ' + k.maxTrain + '</b><span class="pill">보유 훈련카드 ' + (save.res.tc || 0) + '장</span></div>'
+        + '<div class="gauge mt6"><span class="gauge-fill' + (c.exp >= k.trainReq ? ' full' : '') + '" style="width:' + clamp(c.exp / k.trainReq * 100, 0, 100) + '%"></span></div>'
+        + '<div class="cd-costline">경험치 ' + fmtInt(c.exp) + ' / ' + fmtInt(k.trainReq) + ' · 훈련카드 1장 = +' + TRAIN_CARD_EXP + ' exp · 레벨업 비용 P ' + fmtInt(lvCost) + '</div>';
+      if (k.atMaxTrain) {
+        h += '<div class="notice warn mt6">훈련 최대 레벨입니다. <b>훈련 돌파</b> 또는 <b>한계 돌파</b>로 최대 레벨을 올리세요.</div>'
+          + '<div class="btn-row"><button type="button" class="btn btn-primary" data-act="growth-switch" data-mode="trainBreak">📈 훈련 돌파</button><button type="button" class="btn btn-outline" data-act="growth-switch" data-mode="limit">🔓 한계 돌파</button></div>';
+      } else if (c.exp >= k.trainReq) {
+        h += '<div class="btn-row"><button type="button" class="btn btn-primary btn-block" data-act="cd-train-lvup">⬆ 훈련 레벨업 (P ' + fmtInt(lvCost) + ')</button></div>';
+      } else {
+        h += '<div class="btn-row"><button type="button" class="btn btn-outline" data-act="cd-train-insert" data-n="1"' + ((save.res.tc || 0) < 1 ? ' disabled' : '') + '>🎴 1장 넣기</button>'
+          + '<button type="button" class="btn btn-primary" data-act="cd-train-insert" data-n="' + nCards + '"' + ((save.res.tc || 0) < 1 ? ' disabled' : '') + '>🎴 ' + nCards + '장 넣기 (가득)</button></div>';
+      }
+      h += '<div class="hint">최대 훈련 LV ' + k.maxTrain + ' = ★' + k.star + ' 기본 ' + STAR_MAX_TRAIN[k.star - 1] + ' + 한계 돌파 ' + (2 * (c.limitLv || 0)) + ' + 훈련 돌파 ' + (TRAIN_BREAK_STEP * k.trainCapBonus) + '</div></div>';
+    } else if (mode === 'enh') {
+      var pv = enhPreview(c, cdState.enhCards);
+      var maxCards = Math.min(ENH_MAX_CARDS, save.res.hc || 0);
+      if (!k.atMaxEnh) {
+        var eAlloc = allocWeightedFixed(ENH_STAT_GAIN, src), eAfter = {};
+        keys.forEach(function (key) { eAfter[key] = r1((k.final[key] || 0) + (eAlloc[key] || 0)); });
+        h += growStatPreview('강화 성공 시 능력치 미리보기 (+' + (c.enh || 0) + ' → +' + ((c.enh || 0) + 1) + ')', k, eAfter, previewOvr(src, eAfter), '성공 시 총 능력치 +' + ENH_STAT_GAIN + ' · 크리티컬(5%)은 2단계 상승!');
+      }
+      h += '<div class="cd-body"><div class="row between"><b>강화 +' + (c.enh || 0) + ' / +' + k.maxEnh + '</b><span class="pill">보유 강화카드 ' + (save.res.hc || 0) + '장</span></div>'
+        + '<div class="cd-costline">기본 성공률 ' + pv.base + '% · 강화카드 +' + pv.bonus + '%p · 연속 실패 보정 +' + pv.failBonus + '%p → <b style="color:var(--gold)">성공률 ' + pv.rate + '%</b> · 크리티컬 ' + pv.crit + '%</div>'
+        + '<div class="row wrap mt6"><span class="pill">강화카드 사용</span>';
+      for (var en = 0; en <= Math.min(ENH_MAX_CARDS, maxCards); en++) {
+        h += '<button type="button" class="mat-chip' + (cdState.enhCards === en ? ' on' : '') + '" data-act="cd-enh-cards" data-n="' + en + '">' + en + '장</button>';
+      }
+      h += '</div>';
+      if (k.atMaxEnh) {
+        if (k.maxEnh < ENH_MAX_BASE + LB_MAX) {
+          h += '<div class="notice warn mt6">최대 강화(+' + k.maxEnh + ') 도달 — <b>한계 돌파</b>로 최대 강화를 +' + (k.maxEnh + 1) + '로 올리세요.</div>'
+            + '<div class="btn-row"><button type="button" class="btn btn-primary btn-block" data-act="growth-switch" data-mode="limit">🔓 한계 돌파로 이동</button></div>';
+        } else {
+          h += '<div class="notice ok mt6">최대 강화 +' + k.maxEnh + ' 달성!</div>';
+        }
+      } else {
+        h += '<div class="btn-row"><button type="button" class="btn btn-primary btn-block" data-act="cd-enhance"' + (cdState.enhCards < 1 ? ' disabled' : '') + '>⚒ 강화하기 (' + pv.rate + '%)</button></div>';
+      }
+      h += '<div class="hint">실패 시 연속 실패 보정이 쌓입니다(최대 +' + ENH_FAIL_CAP + '%p). ' + (k.protect >= 50 ? '<b>올스타 카드는 강화 완전 보호!</b>' : '강화 +' + k.protect + ' 초과에서 실패하면 35% 확률로 1단계 하락합니다.') + '</div></div>';
+    } else if (mode === 'trainBreak') {
+      var tbn = k.trainCapBonus, tbCost = trainBreakCost(tbn), tbNextMax = k.maxTrain + TRAIN_BREAK_STEP;
+      var tbDups = save.roster.filter(function (x) { return x.uid !== c.uid && srcOf(x).name === src.name; });
+      h += '<div class="cd-body"><div class="row between"><b>훈련 돌파 ' + tbn + ' / ' + TRAIN_BREAK_MAX + '</b><span class="pill">보유 돌파권 ' + (save.res.lb || 0) + '장</span></div>'
+        + '<div class="grow-cap"><span>최대 훈련 LV <b>' + k.maxTrain + '</b></span><span class="gp-arrow">→</span><span class="gp-up"><b>' + tbNextMax + '</b></span><span class="gp-delta">(+' + TRAIN_BREAK_STEP + ')</span></div>'
+        + '<div class="cd-costline">비용: <b>P ' + fmtInt(tbCost) + '</b> + <b>돌파권 1장</b> 또는 <b>같은 선수(' + esc(src.name) + ')의 다른 카드 1장</b></div>';
+      if (tbn >= TRAIN_BREAK_MAX) {
+        h += '<div class="notice ok mt6">훈련 돌파 최대 (' + TRAIN_BREAK_MAX + '회 · 최대 훈련 +' + (TRAIN_BREAK_STEP * TRAIN_BREAK_MAX) + ') 달성!</div>';
+      } else {
+        var tbNoPt = (save.res.pt || 0) < tbCost;
+        if (tbDups.length) {
+          h += '<div class="mat-list">';
+          tbDups.forEach(function (d) {
+            var ds = srcOf(d);
+            h += '<button type="button" class="btn btn-outline btn-sm" data-act="cd-tb" data-mat="' + d.uid + '"' + (tbNoPt ? ' disabled' : '') + '>📈 ' + ds.year + ' ' + CARD_TYPES[ds.cardType].name + ' ★' + d.star + ' 카드로 돌파</button>';
+          });
+          h += '</div>';
+        }
+        h += '<div class="btn-row"><button type="button" class="btn btn-primary btn-block" data-act="cd-tb" data-mat=""' + ((tbNoPt || (save.res.lb || 0) < 1) ? ' disabled' : '') + '>🔓 돌파권으로 훈련 돌파 (P ' + fmtInt(tbCost) + ')</button></div>';
+        if (!tbDups.length) h += '<div class="hint">같은 선수의 다른 카드가 없어도 <b>돌파권</b>으로 돌파할 수 있습니다.</div>';
+      }
+      h += '</div>';
+    } else if (mode === 'limit') {
+      var lbDups = save.roster.filter(function (x) { return x.uid !== c.uid && srcOf(x).name === src.name; });
+      var lbN = c.limitLv || 0;
+      h += '<div class="cd-body"><div class="row between"><b>한계 돌파 ' + lbN + ' / ' + LB_MAX + '</b><span class="pill">보유 돌파권 ' + (save.res.lb || 0) + '장</span></div>'
+        + '<div class="grow-cap"><span>최대 강화 <b>+' + k.maxEnh + '</b> · 최대 훈련 <b>' + k.maxTrain + '</b></span><span class="gp-arrow">→</span><span class="gp-up"><b>+' + (k.maxEnh + 1) + ' · ' + (k.maxTrain + 2) + '</b></span></div>'
+        + '<div class="cd-costline">돌파 시 <b>최대 강화 +1</b> · <b>최대 훈련 +2</b> · 비용: <b>돌파권 1장</b> 또는 <b>같은 선수(' + esc(src.name) + ')의 다른 카드 1장</b></div>';
+      if (lbN >= LB_MAX) {
+        h += '<div class="notice ok mt6">한계 돌파 최대 (' + LB_MAX + '회 · 최대 강화 +' + (ENH_MAX_BASE + LB_MAX) + ') 달성!</div>';
+      } else if (!k.atMaxEnh) {
+        h += '<div class="notice warn mt6">최대 강화(+' + k.maxEnh + ')에 도달해야 한계 돌파할 수 있습니다.</div>'
+          + '<div class="btn-row"><button type="button" class="btn btn-primary btn-block" data-act="growth-switch" data-mode="enh">⚒ 강화로 이동</button></div>';
+      } else {
+        if (lbDups.length) {
+          h += '<div class="mat-list">';
+          lbDups.forEach(function (d) {
+            var ls = srcOf(d);
+            h += '<button type="button" class="btn btn-outline btn-sm" data-act="cd-lb" data-mat="' + d.uid + '">🔓 ' + ls.year + ' ' + CARD_TYPES[ls.cardType].name + ' ★' + d.star + ' 카드로 돌파</button>';
+          });
+          h += '</div>';
+        }
+        h += '<div class="btn-row"><button type="button" class="btn btn-primary btn-block" data-act="cd-lb" data-mat=""' + ((save.res.lb || 0) < 1 ? ' disabled' : '') + '>🔓 돌파권으로 한계 돌파</button></div>';
+      }
+      h += '</div>';
+    } else if (mode === 'special') {
+      var spLv = k.spTrainLv, spCost = specialTrainCost(spLv);
+      var spDups = save.roster.filter(function (x) { return x.uid !== c.uid && srcOf(x).name === src.name; });
+      if (spLv < SPECIAL_MAX) {
+        var sAfter = {};
+        keys.forEach(function (key) { sAfter[key] = r1((k.final[key] || 0) + SPECIAL_STAT_GAIN); });
+        h += growStatPreview('특훈 Lv.' + (spLv + 1) + ' 능력치 미리보기 (모든 능력치 +' + SPECIAL_STAT_GAIN + ')', k, sAfter, previewOvr(src, sAfter), '특훈은 실패 없이 모든 능력치를 확정으로 올립니다 · 카드에 특훈 배지 표시');
+      }
+      h += '<div class="cd-body"><div class="row between"><b>🌟 특훈 Lv.' + spLv + ' / ' + SPECIAL_MAX + '</b><span class="pill">보유 레전드 코인 ' + (save.res.lc || 0) + '개</span></div>'
+        + '<div class="cd-costline">1레벨당 <b>모든 능력치 +' + SPECIAL_STAT_GAIN + '</b> · 현재 특훈 보너스 +' + (SPECIAL_STAT_GAIN * spLv) + ' / 능력치 (최대 +' + (SPECIAL_STAT_GAIN * SPECIAL_MAX) + ')</div>';
+      if (spLv >= SPECIAL_MAX) {
+        h += '<div class="notice ok mt6">🌟 특훈 최대 Lv.' + SPECIAL_MAX + ' 달성! 모든 능력치 +' + (SPECIAL_STAT_GAIN * SPECIAL_MAX) + '</div>';
+      } else {
+        var spNoPt = (save.res.pt || 0) < spCost;
+        h += '<div class="cd-costline">비용: <b>P ' + fmtInt(spCost) + '</b> + <b>같은 선수(' + esc(src.name) + ') 다른 카드 1장</b> 또는 <b>돌파권 1장</b> 또는 <b>레전드 코인 ' + SPECIAL_COIN + '개</b></div>';
+        if (spDups.length) {
+          h += '<div class="mat-list">';
+          spDups.forEach(function (d) {
+            var ss = srcOf(d);
+            h += '<button type="button" class="btn btn-outline btn-sm" data-act="cd-sp" data-method="card" data-mat="' + d.uid + '"' + (spNoPt ? ' disabled' : '') + '>🌟 ' + ss.year + ' ' + CARD_TYPES[ss.cardType].name + ' ★' + d.star + ' 카드로 특훈</button>';
+          });
+          h += '</div>';
+        }
+        h += '<div class="btn-row"><button type="button" class="btn btn-primary" data-act="cd-sp" data-method="lb"' + ((spNoPt || (save.res.lb || 0) < 1) ? ' disabled' : '') + '>🔓 돌파권으로 특훈</button>'
+          + '<button type="button" class="btn btn-gold" data-act="cd-sp" data-method="coin"' + ((spNoPt || (save.res.lc || 0) < SPECIAL_COIN) ? ' disabled' : '') + '>🪙 코인 ' + SPECIAL_COIN + '개로 특훈</button></div>';
+        h += '<div class="hint">★ 특훈은 Lv.' + SPECIAL_MAX + '까지 — Lv.1당 모든 능력치 +' + SPECIAL_STAT_GAIN + ', 카드에 금빛·보랏빛 <b>특훈 Lv.X</b> 배지가 붙습니다.</div>';
+      }
+      h += '</div>';
+    }
+    // 다른 성장으로 빠른 이동 (같은 선수 유지)
+    h += '<div class="grow-switch"><span class="hint">이 선수로 다른 성장</span><div class="chip-row">';
+    GROW_MODE_ORDER.forEach(function (m2) {
+      h += '<button type="button" class="chip' + (m2 === mode ? ' on' : '') + '" data-act="growth-switch" data-mode="' + m2 + '">' + GROW_MODES[m2].ico + ' ' + GROW_MODES[m2].label + '</button>';
+    });
+    h += '</div></div>';
     return h;
   }
   function chip(act, v, label, cur) { return '<button type="button" class="chip' + (cur === v ? ' on' : '') + '" data-act="' + act + '" data-v="' + v + '">' + label + '</button>'; }
@@ -2315,6 +2672,15 @@
       + '<div class="cd-desc">' + esc(src.desc || '') + '</div>'
       + (spec.protect >= 50 ? '<span class="cd-protect">🛡 강화 완전 보호 — 실패해도 강화 단계가 내려가지 않습니다</span>' : '')
       + '</div></div>' + statsHtml;
+    if (cdState.tab === 'stat') {
+      // v1.3.0 — 선수관리 5칸 성장 화면으로 바로가기
+      body += '<div class="cd-body cd-quick-grow"><div class="row between"><b>빠른 성장</b><span class="hint">선수관리 성장 화면으로 이동</span></div><div class="quick-grow-grid">';
+      GROW_MODE_ORDER.forEach(function (gm) {
+        var mm = GROW_MODES[gm];
+        body += '<button type="button" class="btn btn-outline btn-sm" data-act="cd-grow-jump" data-uid="' + c.uid + '" data-mode="' + gm + '">' + mm.ico + ' ' + mm.label + '</button>';
+      });
+      body += '</div></div>';
+    }
 
     if (cdState.tab === 'train') {
       var need = Math.max(0, k.trainReq - c.exp);
@@ -3810,9 +4176,9 @@
         + '<div class="res-cell"><small>자금</small><b>' + fmtWon(save.res.cash) + '</b><span>스카우트 · 국가대표 소집</span></div>'
         + '<div class="res-cell"><small>훈련카드</small><b>' + fmtInt(save.res.tc) + '장</b><span>카드 훈련 경험치</span></div>'
         + '<div class="res-cell"><small>강화카드</small><b>' + fmtInt(save.res.hc) + '장</b><span>강화 성공률 보정</span></div>'
-        + '<div class="res-cell"><small>돌파권</small><b>' + fmtInt(save.res.lb) + '장</b><span>한계 돌파 재료</span></div>'
+        + '<div class="res-cell"><small>돌파권</small><b>' + fmtInt(save.res.lb) + '장</b><span>한계 돌파 · 훈련 돌파 · 특훈 재료</span></div>'
         + '<div class="res-cell"><small>스카우트권</small><b>' + fmtInt(save.res.tk) + '장</b><span>시즌 무작위 1회 무료</span></div>'
-        + '<div class="res-cell"><small>레전드 코인</small><b>' + fmtInt(save.res.lc) + '</b><span>특별 상점 · 우승 레전드 승부</span></div>'
+        + '<div class="res-cell"><small>레전드 코인</small><b>' + fmtInt(save.res.lc) + '</b><span>특별 상점 · 우승 레전드 승부 · 특훈 재료</span></div>'
         + '<div class="res-cell"><small>랜덤박스</small><b>' + fmtInt(save.res.lbox) + '개</b><span>열면 랜덤 보상!</span></div>'
         + '<div class="res-cell"><small>골든 배지</small><b>' + fmtInt(save.res.gbadge) + '개</b><span>골든글러브 소집 재료 (카드 1장 면제)</span></div>'
         + '<div class="res-cell"><small>올스타 배지</small><b>' + fmtInt(save.res.abadge) + '개</b><span>올스타 소집 재료 (카드 1장 면제)</span></div>'
@@ -3820,10 +4186,54 @@
 
     if (!save) return;   // 이하 로그인(온보딩 완료) 후 동작
 
+    // ---- v1.3.0 선수관리 5칸 성장 허브 ----
+    if (act === 'growth-tile') {
+      var gm = t.getAttribute('data-mode');
+      if (!GROW_MODES[gm]) return;
+      ui.roster.mode = gm; ui.roster.view = 'pick'; ui.roster.uid = null;
+      ui.roster.role = 'all'; ui.roster.type = 'all'; ui.roster.sort = 'ovr';
+      refreshRosterView(); return;
+    }
+    if (act === 'growth-switch') {
+      var gs = t.getAttribute('data-mode');
+      if (!GROW_MODES[gs] || !ui.roster.uid) return;
+      ui.roster.mode = gs; ui.roster.view = 'grow'; cdState.uid = ui.roster.uid; cdState.enhCards = 1; cdState.matPick = null;
+      refreshRosterView(); return;
+    }
+    if (act === 'roster-back') {
+      if (ui.roster.view === 'grow') { ui.roster.view = 'pick'; ui.roster.uid = null; }
+      else { ui.roster.view = 'hub'; ui.roster.mode = null; ui.roster.uid = null; }
+      refreshRosterView(); return;
+    }
+    if (act === 'roster-browse') {
+      ui.roster.mode = 'browse'; ui.roster.view = 'pick'; ui.roster.uid = null;
+      ui.roster.role = 'all'; ui.roster.type = 'all'; ui.roster.sort = 'ovr';
+      refreshRosterView(); return;
+    }
+    if (act === 'rp-role') { ui.roster.role = t.getAttribute('data-v'); refreshRosterView(); return; }
+    if (act === 'rp-type') { ui.roster.type = t.getAttribute('data-v'); refreshRosterView(); return; }
+    if (act === 'rp-sort') { ui.roster.sort = t.getAttribute('data-v') === 'year' ? 'year' : 'ovr'; refreshRosterView(); return; }
+    if (act === 'pick-card') {
+      var pu = t.getAttribute('data-uid');
+      if (!findCard(pu)) return;
+      if (ui.roster.mode === 'browse') { openCardModal(pu); return; }
+      if (!GROW_MODES[ui.roster.mode]) return;
+      ui.roster.uid = pu; ui.roster.view = 'grow'; cdState.uid = pu; cdState.enhCards = 1; cdState.matPick = null;
+      refreshRosterView(); return;
+    }
+    if (act === 'growth-card') { openCardModal(t.getAttribute('data-uid')); return; }
+    if (act === 'cd-grow-jump') {
+      var jm = t.getAttribute('data-mode'), ju = t.getAttribute('data-uid');
+      if (!GROW_MODES[jm] || !findCard(ju)) return;
+      closeModal();
+      ui.tab = 'roster'; ui.roster.view = 'grow'; ui.roster.mode = jm; ui.roster.uid = ju;
+      cdState.uid = ju; cdState.enhCards = 1; render(); return;
+    }
+
     // ---- 로스터/도감 필터 ----
-    if (act === 'roster-role') { ui.roster.role = t.getAttribute('data-v'); render(); return; }
-    if (act === 'roster-type') { ui.roster.type = t.getAttribute('data-v'); render(); return; }
-    if (act === 'roster-team') { ui.roster.team = t.getAttribute('data-v'); render(); return; }
+    if (act === 'roster-role') { ui.roster.role = t.getAttribute('data-v'); refreshRosterView(); return; }
+    if (act === 'roster-type') { ui.roster.type = t.getAttribute('data-v'); refreshRosterView(); return; }
+    if (act === 'roster-team') { ui.roster.team = t.getAttribute('data-v'); refreshRosterView(); return; }
     if (act === 'dex-type') { ui.dex.type = t.getAttribute('data-v'); ui.dex.limit = 120; render(); return; }
     if (act === 'dex-star') { ui.dex.star = t.getAttribute('data-v'); ui.dex.limit = 120; render(); return; }
     if (act === 'dex-team') { ui.dex.team = t.getAttribute('data-v'); ui.dex.limit = 120; render(); return; }
@@ -3834,31 +4244,46 @@
     // ---- 카드 상세 ----
     if (act === 'cd-tab') { cdState.tab = t.getAttribute('data-v'); cdState.enhCards = 1; renderCardModal(); return; }
     if (act === 'cd-train-insert') {
-      var r1x = actTrainInsert(cdState.uid, Number(t.getAttribute('data-n')));
+      var r1x = actTrainInsert(activeGrowthUid(), Number(t.getAttribute('data-n')));
       if (!r1x.ok) { toast(r1x.msg); return; }
       toast('🎴 훈련카드 ' + r1x.cards + '장 투입! +' + r1x.gain + ' exp' + (r1x.full ? ' — 레벨업 가능!' : ''));
-      renderCardModal(); updateHeader(); return;
+      refreshActiveGrowth(); return;
     }
     if (act === 'cd-train-lvup') {
-      var r2x = actTrainLevelUp(cdState.uid);
+      var r2x = actTrainLevelUp(activeGrowthUid());
       if (!r2x.ok) { toast(r2x.msg); return; }
       toast('⬆ 훈련 LV ' + r2x.level + ' 달성! ' + r2x.allocText);
-      renderCardModal(); updateHeader(); return;
+      refreshActiveGrowth(); return;
     }
-    if (act === 'cd-enh-cards') { cdState.enhCards = Number(t.getAttribute('data-n')); renderCardModal(); return; }
+    if (act === 'cd-enh-cards') { cdState.enhCards = Number(t.getAttribute('data-n')); refreshActiveGrowth(); return; }
     if (act === 'cd-enhance') {
-      var r3x = actEnhance(cdState.uid, cdState.enhCards);
+      var r3x = actEnhance(activeGrowthUid(), cdState.enhCards);
       if (!r3x.ok) { toast(r3x.msg); return; }
       if (r3x.success) toast('⚒ 강화 성공! +' + r3x.from + ' → +' + r3x.to + (r3x.crit ? ' (크리티컬!)' : '') + (r3x.allocText ? ' · ' + r3x.allocText : ''), 2400);
       else toast('💥 강화 실패...' + (r3x.dropped ? ' 강화 단계 -' + r3x.dropped : ' (다음 성공률 보정 +' + r3x.failBonusAfter + '%p)') + (r3x.protected ? ' · 올스타 보호!' : ''), 2400);
-      renderCardModal(); updateHeader(); return;
+      refreshActiveGrowth(); return;
     }
     if (act === 'cd-lb') {
       var mat = t.getAttribute('data-mat') || null;
-      var r4x = actLimitBreak(cdState.uid, mat);
+      var r4x = actLimitBreak(activeGrowthUid(), mat);
       if (!r4x.ok) { toast(r4x.msg); return; }
       toast('🔓 한계 돌파! 최대 강화 +' + r4x.maxEnh + ' (' + r4x.usedCard + ')', 2400);
-      renderCardModal(); updateHeader(); render(); return;
+      if (isGrowthUi()) refreshActiveGrowth(); else { renderCardModal(); updateHeader(); render(); } return;
+    }
+    if (act === 'cd-tb') {
+      var tbMat = t.getAttribute('data-mat') || null;
+      var rtb = actTrainBreak(activeGrowthUid(), tbMat);
+      if (!rtb.ok) { toast(rtb.msg); return; }
+      toast('📈 훈련 돌파! 최대 훈련 LV ' + rtb.maxTrainBefore + ' → ' + rtb.maxTrain + ' (' + rtb.usedCard + ')', 2600);
+      refreshActiveGrowth(); return;
+    }
+    if (act === 'cd-sp') {
+      var spMethod = t.getAttribute('data-method') || 'lb';
+      var spMat = t.getAttribute('data-mat') || null;
+      var rsp = actSpecialTrain(activeGrowthUid(), spMethod, spMat);
+      if (!rsp.ok) { toast(rsp.msg); return; }
+      toast('🌟 특훈 Lv.' + rsp.spTrainLv + ' 달성! 모든 능력치 +' + rsp.gain + ' · OVR ' + rsp.ovrBefore + ' → ' + rsp.ovrAfter + ' (' + rsp.used + ')', 2800);
+      refreshActiveGrowth(); return;
     }
     if (act === 'cd-line-in') {
       var slot = t.getAttribute('data-slot');
@@ -4104,6 +4529,10 @@
     startNewSeason: startNewSeason, playRoundInstant: playRoundInstant, autoLineup: autoLineup,
     attend: doAttend, shop: buyShop, specialShop: buySpecialShop, trainInsert: actTrainInsert, trainLevelUp: actTrainLevelUp,
     enhance: actEnhance, limitBreak: actLimitBreak, nationalCall: actNationalCall, specialCall: actSpecialCall,
+    // v1.3.0 검증용
+    trainBreak: actTrainBreak, specialTrain: actSpecialTrain, loadSave: loadSave, cardHtml: cardHtml,
+    growthModes: function () { return GROW_MODES; }, growthModeOrder: function () { return GROW_MODE_ORDER; }, viewRoster: viewRoster,
+    trainBreakCost: trainBreakCost, specialTrainCost: specialTrainCost,
     ui: function () { return ui; }, render: render, setTab: setTab, openPage: openPage, renderPage: renderPage,
     openCardModal: openCardModal, openSlotPicker: openSlotPicker, showDexCard: showDexCard, live: Live,
     reset: function () { try { localStorage.removeItem(SAVE_KEY); } catch (e) {} location.reload(); },

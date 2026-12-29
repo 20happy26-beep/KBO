@@ -836,3 +836,60 @@ b { font-weight: 800; }
 .lbox-ico { font-size: 56px; line-height: 1.1; animation: lboxPop .5s cubic-bezier(.18, 1.4, .35, 1); }
 @keyframes lboxPop { 0% { transform: scale(.4) rotate(-12deg); opacity: .2; } 70% { transform: scale(1.15) rotate(4deg); } 100% { transform: scale(1) rotate(0); } }
 .lbox-prize { font-size: 17px; font-weight: 900; margin-top: 4px; }
+
+/* =====================================================================
+   v1.3.0 — 선수관리 5칸 성장 허브 · 선수 선택 · 성장 화면 · 특훈 배지
+   ===================================================================== */
+.growth-hub-wrap { margin-top: 4px; }
+.hub-lead { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin: 4px 2px 2px; }
+.hub-lead b { font-size: 15px; }
+.hub-lead span { font-size: 11.5px; color: var(--muted); }
+.growth-hub { display: grid; grid-template-columns: 1fr 1fr 1.04fr; grid-template-rows: repeat(2, minmax(142px, 1fr)); gap: 10px; margin-top: 10px; }
+.gh-tile { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; padding: 10px 6px; border: 1px solid var(--line2); border-radius: 17px; background: linear-gradient(180deg, #1a2740, #101a2c 70%); box-shadow: 0 8px 18px rgba(0, 0, 0, .32); cursor: pointer; overflow: hidden; text-align: center; transition: transform .12s, border-color .12s, box-shadow .12s; }
+.gh-tile::before { content: ''; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(circle at 50% 0%, rgba(255, 255, 255, .10), transparent 60%); }
+.gh-tile:active { transform: scale(.97); }
+.gh-tile .gh-ico { position: relative; font-size: 27px; line-height: 1.1; filter: drop-shadow(0 3px 8px rgba(0, 0, 0, .45)); }
+.gh-tile .gh-title { position: relative; font-size: 17.5px; font-weight: 900; letter-spacing: -.03em; line-height: 1.15; }
+.gh-tile .gh-sub { position: relative; font-size: 10.5px; color: var(--muted); font-weight: 700; line-height: 1.25; }
+.gh-train { grid-column: 1; grid-row: 1; }
+.gh-enh { grid-column: 1; grid-row: 2; }
+.gh-trainBreak { grid-column: 2; grid-row: 1; border-color: rgba(76, 157, 255, .42); }
+.gh-limit { grid-column: 2; grid-row: 2; border-color: rgba(255, 93, 108, .42); }
+.gh-special { grid-column: 3; grid-row: 1 / span 2; border-color: rgba(255, 200, 90, .55); background: linear-gradient(165deg, #3a245c 0%, #241a3c 48%, #2c2030 100%); box-shadow: 0 10px 24px rgba(120, 70, 220, .28), 0 0 0 1px rgba(255, 216, 120, .14) inset; }
+.gh-special::before { background: radial-gradient(circle at 50% 10%, rgba(255, 216, 120, .28), transparent 58%), radial-gradient(circle at 50% 100%, rgba(150, 90, 255, .25), transparent 60%); }
+.gh-special .gh-ico { font-size: 36px; }
+.gh-special .gh-title { font-size: 23px; background: linear-gradient(180deg, #ffe9a8, #ffb83d 55%, #c98bff); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.gh-special .gh-sub { color: #d9c8ff; }
+.gh-trainBreak::after, .gh-limit::after { font-size: 9px; }
+.growth-res { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-top: 12px; }
+.gr-cell { background: rgba(255, 255, 255, .035); border: 1px solid var(--line); border-radius: 11px; padding: 7px 4px; text-align: center; min-width: 0; }
+.gr-cell small { display: block; font-size: 9.5px; color: var(--muted); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gr-cell b { display: block; font-size: 11.5px; margin-top: 2px; color: var(--gold2); white-space: nowrap; }
+.growth-browse { margin-top: 10px; }
+.rp-sort-row { align-items: center; flex-wrap: wrap; }
+.rp-sort-lab { font-size: 11px; color: var(--muted); font-weight: 700; margin-right: 2px; }
+.rp-count { margin-left: auto; font-size: 11.5px; color: var(--muted); font-weight: 700; }
+.sub-topbar { margin-bottom: 8px; }
+.roster-pick-grid { margin-top: 4px; }
+.grow-top { background: linear-gradient(180deg, rgba(255, 255, 255, .045), rgba(255, 255, 255, .015)); border: 1px solid var(--line); border-radius: var(--r); padding: 12px; }
+.grow-desc { font-size: 12px; color: #ffd9a3; margin: 8px 2px 0; line-height: 1.45; }
+.grow-badge { display: inline-block; font-size: 10.5px; font-weight: 900; border-radius: 999px; padding: 2px 8px; margin: 5px 5px 0 0; border: 1px solid transparent; }
+.grow-badge.sp { color: #2a1700; background: linear-gradient(135deg, #ffe08a, #c98bff); border-color: #ffe9a8; }
+.grow-badge.tb { color: #bfe0ff; background: rgba(76, 157, 255, .16); border-color: rgba(76, 157, 255, .5); }
+.grow-preview { margin-top: 10px; background: rgba(255, 255, 255, .035); border: 1px solid rgba(255, 184, 61, .28); border-radius: 13px; padding: 10px 11px; }
+.grow-preview .stat-grid { grid-template-columns: 1fr; gap: 5px; margin-top: 8px; }
+.grow-preview .pill { color: #ffe0a3; border-color: rgba(255, 184, 61, .35); background: rgba(255, 184, 61, .10); }
+.gp-ovr { font-size: 11.5px; color: var(--muted); font-weight: 800; white-space: nowrap; }
+.gp-ovr b { color: var(--text); font-size: 13px; }
+.gp-ovr i, .gp-arrow { font-style: normal; color: var(--dim); margin: 0 2px; }
+.gp-up { color: #7ef2ad !important; }
+.gp-delta { color: #7ef2ad; font-size: 10px; font-weight: 900; white-space: nowrap; }
+.grow-cap { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 8px; padding: 9px 10px; border-radius: 12px; background: rgba(76, 157, 255, .08); border: 1px solid rgba(76, 157, 255, .28); font-size: 13px; }
+.grow-cap b { font-size: 16px; }
+.grow-switch { margin-top: 12px; }
+.grow-switch .chip-row { margin-top: 4px; }
+.cd-quick-grow { margin-top: 10px; }
+.quick-grow-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; margin-top: 8px; }
+.quick-grow-grid .btn { min-width: 0; }
+.card .c-sp { position: absolute; right: 5px; bottom: 54px; font-size: 8.5px; font-weight: 900; line-height: 1.2; color: #241100; background: linear-gradient(135deg, #ffe08a, #c98bff); border-radius: 6px; padding: 1px 5px; box-shadow: 0 0 8px rgba(255, 200, 90, .45); z-index: 3; }
+.card.mini .c-sp { font-size: 7.5px; padding: 0 3px; bottom: 48px; }
