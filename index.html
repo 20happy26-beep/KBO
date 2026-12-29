@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#05080f">
+<meta name="description" content="KBO경영 - 더 레전드 — 1982~2026 시즌별 카드로 즐기는 KBO 카드 육성 감독 시뮬레이션. 라이브·임팩트·시그니처·골든글러브·올스타·국가대표 카드를 훈련·강화로 키우고 리그 우승에 도전!">
+<title>KBO경영 - 더 레전드</title>
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="splash" class="splash" aria-hidden="true">
+  <div class="splash-glow"></div>
+  <div class="splash-foot"><span class="splash-spin"></span> 불러오는 중...</div>
+</div>
+
+<div id="app">
+  <header id="topbar" class="topbar" hidden>
+    <div class="topbar-row topbar-main">
+      <div class="brand">
+        <span class="brand-ball" aria-hidden="true">⚾</span>
+        <span class="brand-title">KBO경영 <em>더 레전드</em></span>
+        <span class="brand-ver" id="verTag">v1.0.0</span>
+        <span class="brand-rank" id="hdRank">루키 3리그</span>
+      </div>
+      <div class="team-id">
+        <span class="team-dot" id="hdTeamDot" aria-hidden="true"></span>
+        <span class="team-name" id="hdTeamName">-</span>
+        <span class="manager-name" id="hdManager">-</span>
+      </div>
+      <button type="button" class="icon-btn" data-act="open-help" aria-label="도움말">?</button>
+    </div>
+    <div class="topbar-row topbar-res" id="resBar">
+      <button type="button" class="res-chip" data-act="open-res" title="포인트 — 훈련·상점에 사용"><span class="res-ico ico-p">P</span><span class="res-lab">포인트</span><b id="hdPt">0</b></button>
+      <button type="button" class="res-chip" data-act="open-res" title="자금 — 스카우트·국가대표 소집에 사용"><span class="res-ico ico-c">₩</span><span class="res-lab">자금</span><b id="hdCash">0</b></button>
+      <button type="button" class="res-chip" data-act="open-res" title="훈련 카드 — 카드 훈련에 사용"><span class="res-ico ico-t">🎴</span><span class="res-lab">훈련카드</span><b id="hdTc">0</b></button>
+      <button type="button" class="res-chip" data-act="open-res" title="강화 카드 — 카드 강화 성공률 보정"><span class="res-ico ico-h">⚒</span><span class="res-lab">강화카드</span><b id="hdHc">0</b></button>
+      <button type="button" class="res-chip" data-act="open-res" title="돌파권 — 한계 돌파 재료"><span class="res-ico ico-l">🔓</span><span class="res-lab">돌파권</span><b id="hdLt">0</b></button>
+      <button type="button" class="res-chip" data-act="open-res" title="스카우트권 — 무료 시즌 스카우트"><span class="res-ico ico-s">🎟</span><span class="res-lab">스카우트권</span><b id="hdTk">0</b></button>
+    </div>
+  </header>
+
+  <main id="view" class="view"></main>
+
+  <nav id="tabbar" class="tabbar" hidden aria-label="주요 메뉴">
+    <button type="button" class="tab" data-act="tab" data-tab="home"><span class="tab-ico" aria-hidden="true">🏠</span><span class="tab-lab">홈</span></button>
+    <button type="button" class="tab" data-act="tab" data-tab="roster"><span class="tab-ico" aria-hidden="true">🃏</span><span class="tab-lab">선수단</span></button>
+    <button type="button" class="tab" data-act="tab" data-tab="lineup"><span class="tab-ico" aria-hidden="true">👥</span><span class="tab-lab">라인업</span></button>
+    <button type="button" class="tab" data-act="tab" data-tab="scout"><span class="tab-ico" aria-hidden="true">🎯</span><span class="tab-lab">스카우트</span></button>
+    <button type="button" class="tab" data-act="tab" data-tab="league"><span class="tab-ico" aria-hidden="true">⚔️</span><span class="tab-lab">리그</span></button>
+    <button type="button" class="tab" data-act="tab" data-tab="dex"><span class="tab-ico" aria-hidden="true">📚</span><span class="tab-lab">도감</span></button>
+    <button type="button" class="tab" data-act="tab" data-tab="shop"><span class="tab-ico" aria-hidden="true">🛒</span><span class="tab-lab">상점</span></button>
+  </nav>
+</div>
+
+<div id="matchLoading" class="match-loading" hidden aria-hidden="true">
+  <div class="match-loading-inner">
+    <div class="ml-kicker">KBO경영 - 더 레전드</div>
+    <div class="ml-title" id="mlTitle">경기장 준비 중...</div>
+    <div class="ml-match" id="mlMatch">— vs —</div>
+    <div class="ml-spin"></div>
+  </div>
+</div>
+
+<div id="liveView" class="live-view" hidden aria-hidden="true">
+  <div class="live-shell">
+    <div class="live-top">
+      <button type="button" class="icon-btn" data-act="live-exit" aria-label="관전 종료">✕</button>
+      <div class="live-sb" id="liveScoreboard"></div>
+    </div>
+    <div class="live-strip" id="liveStrip"></div>
+    <div class="live-field-wrap">
+      <canvas id="liveCanvas" class="live-canvas" width="720" height="560"></canvas>
+      <div class="live-bso" id="liveBso"></div>
+      <div class="live-diamond" id="liveDiamond"></div>
+    </div>
+    <div class="live-ticker" id="liveTicker"></div>
+    <div class="live-controls">
+      <span class="live-only">👁 관전 전용</span>
+      <div class="live-speed" id="liveSpeed">
+        <button type="button" class="spd on" data-act="live-speed" data-speed="1">1x</button>
+        <button type="button" class="spd" data-act="live-speed" data-speed="2">2x</button>
+        <button type="button" class="spd" data-act="live-speed" data-speed="4">4x</button>
+      </div>
+      <button type="button" class="btn btn-gold btn-sm" data-act="live-skip">결과 바로보기 ⏭</button>
+    </div>
+  </div>
+</div>
+
+<div id="modalRoot"></div>
+<div id="pageRoot" class="page-root" hidden></div>
+<div id="toastRoot" class="toast-root" aria-live="assertive"></div>
+<noscript><p class="noscript">KBO경영 - 더 레전드를 하려면 JavaScript가 필요합니다.</p></noscript>
+<script src="app.js"></script>
+</body>
+</html>
