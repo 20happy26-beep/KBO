@@ -1,5 +1,5 @@
 /* =====================================================================
-   KBO경영 - 더 레전드 — v1.2.2
+   KBO경영 - 더 레전드 — v1.2.3
    1982~2026 시즌별 카드 감독 시뮬레이션 (vanilla JS, no build step)
    데이터: data/teams.json, data/players.json
    저장: localStorage 'kbo_legend_save_v1'
@@ -10,7 +10,7 @@
   /* ------------------------------------------------------------------
      1. 상수 / 확률표 / 비용표
      ------------------------------------------------------------------ */
-  var VERSION = 'v1.2.2';
+  var VERSION = 'v1.2.3';
   var SAVE_KEY = 'kbo_legend_save_v1';
 
   var STAR_COEF = [0.70, 0.78, 0.86, 0.93, 1.00];        // ★1~★5 능력치 계수
@@ -21,8 +21,8 @@
     live:      { name: '라이브',    tag: 'LIVE',         coef: 1.00, cls: 't-live',      protect: 3,  desc: '★1~★5 각각 별도 카드 · 성급 고정 · 훈련·강화 가능' },
     impact:    { name: '임팩트',    tag: 'IMPACT',       coef: 1.04, cls: 't-impact',    protect: 3,  desc: '★4 · 시즌별 임팩트 카드' },
     signature: { name: '시그니처',  tag: 'SIGNATURE',    coef: 1.08, cls: 't-signature', protect: 3,  desc: '★5 · 프랜차이즈 스타 / 커리어 하이라이트' },
-    gg:        { name: '골든글러브', tag: 'GOLDEN GLOVE', coef: 1.05, cls: 't-gg',        protect: 3,  desc: '★5 · 골든글러브 수상 시즌' },
-    allstar:   { name: '올스타',    tag: 'ALL-STAR',     coef: 1.05, cls: 't-allstar',   protect: 99, desc: '★5 · 올스타전 MVP · 강화 완전 보호' },
+    gg:        { name: '골든글러브', tag: 'GOLDEN GLOVE', coef: 1.05, cls: 't-gg',        protect: 3,  desc: '★5 · 골든글러브 수상 시즌 · 골든글러브 소집으로 획득' },
+    allstar:   { name: '올스타',    tag: 'ALL-STAR',     coef: 1.05, cls: 't-allstar',   protect: 99, desc: '★5 · 올스타전 MVP · 강화 완전 보호 · 올스타 소집으로 획득' },
     national:  { name: '국가대표',  tag: 'NATIONAL',     coef: 1.07, cls: 't-national',  protect: 3,  desc: '★5 · 태극마크 · 국가대표 소집으로 획득' }
   };
   var TYPE_ORDER = ['live', 'impact', 'signature', 'gg', 'allstar', 'national'];
@@ -66,33 +66,192 @@
   var ENH_MAX_BASE = 5;                     // 기본 최대 강화 +5
   var LB_MAX = 5;                           // 한계 돌파 최대 5회 (+5 → +10)
 
-  // 스카우트 가격 (원) — v1.2.0: 스카우트는 라이브 · 시즌 · 임팩트 · 골든글러브 4종만
-  var SCOUT_COST = { live: 8000000, season: 8000000, impact: 12000000, gg: 25000000 };
-  var SCOUT_KINDS = ['live', 'season', 'impact', 'gg'];
+  // 스카우트 가격 (원) — v1.2.3: 스카우트는 라이브 · 시즌 무작위 · 임팩트 3종만 (골든글러브 삭제!)
+  var SCOUT_COST = { live: 8000000, season: 8000000, impact: 12000000 };
+  var SCOUT_KINDS = ['live', 'season', 'impact'];
   var LIVE_STAR_ODDS = [0, 40, 25, 18, 11, 6];   // ★1..★5 (%) — index 1~5
 
-  // 국가대표 소집 비용
+  // 국가대표 소집 비용 (기존 호환) + v1.2.3 특별 소집 3종 통합 비용표
   var NAT_COST = { pt: 20000, cash: 10000000, mats: 2 };
+  var CALL_COST = {
+    national: { label: '국가대표', ico: '🇰🇷', pt: 20000, cash: 10000000, mats: 2, badge: null,     badgeName: '' },
+    gg:       { label: '골든글러브', ico: '🥇', pt: 15000, cash: 8000000,  mats: 2, badge: 'gbadge', badgeName: '골든 배지' },
+    allstar:  { label: '올스타',   ico: '⭐', pt: 12000, cash: 6000000,  mats: 1, badge: 'abadge', badgeName: '올스타 배지' }
+  };
+  var CALL_KINDS = ['national', 'gg', 'allstar'];
+
+  // v1.2.3 — 이벤트 `우승 레전드 승부` (~ 2027.01.17) · 10단계 난이도 (OVR 40 → 130, +10씩)
+  var EVENT_END_ISO = '2027-01-17T23:59:59+09:00';
+  var EVENT_PERIOD_TEXT = '~ 2027.01.17';
+  // 상대: 실제 KBO 한국시리즈 우승팀·우승 시즌 라인업 (실제 엔트리/선발 라인업 이름·포지션)
+  var EVENT_TIERS = [
+    { name: '매우쉬움', ovr: 40, teamId: 'ssg', year: 2018, champ: '2018 SK 와이번스', label: '2018 SK', coinWin: 10, coinLose: 3,
+      batters: [['김강민', 'CF'], ['한동민', 'RF'], ['최정', '3B'], ['로맥', '1B'], ['박정권', 'DH'], ['이재원', 'C'], ['김동엽', 'LF'], ['김성현', 'SS'], ['박승욱', '2B']],
+      sp: ['박종훈', '김광현', '켈리', '문승원', '산체스'], rp: ['정영일', '김태훈'] },
+    { name: '쉬움', ovr: 50, teamId: 'doosan', year: 2019, champ: '2019 두산 베어스', label: '2019 두산', coinWin: 20, coinLose: 6,
+      batters: [['박건우', 'RF'], ['정수빈', 'CF'], ['페르난데스', 'DH'], ['김재환', 'LF'], ['오재일', '1B'], ['허경민', '3B'], ['최주환', '2B'], ['김재호', 'SS'], ['박세혁', 'C']],
+      sp: ['린드블럼', '후랭코프', '이용찬', '유희관', '이영하'], rp: ['함덕주', '이현승'] },
+    { name: '보통', ovr: 60, teamId: 'nc', year: 2020, champ: '2020 NC 다이노스', label: '2020 NC', coinWin: 35, coinLose: 11,
+      batters: [['박민우', '2B'], ['이명기', 'DH'], ['나성범', 'RF'], ['양의지', 'C'], ['박석민', '3B'], ['노진혁', 'SS'], ['권희동', 'LF'], ['알테어', 'CF'], ['강진성', '1B']],
+      sp: ['루친스키', '구창모', '라이트', '이재학', '최성영'], rp: ['원종현', '송명기'] },
+    { name: '약간어려움', ovr: 70, teamId: 'kt', year: 2021, champ: '2021 KT 위즈', label: '2021 KT', coinWin: 55, coinLose: 17,
+      batters: [['조용호', 'LF'], ['황재균', '3B'], ['강백호', '1B'], ['유한준', 'DH'], ['호잉', 'RF'], ['장성우', 'C'], ['배정대', 'CF'], ['박경수', '2B'], ['심우준', 'SS']],
+      sp: ['쿠에바스', '고영표', '벤자민', '소형준', '배제성'], rp: ['김재윤', '주권'] },
+    { name: '어려움', ovr: 80, teamId: 'ssg', year: 2022, champ: '2022 SSG 랜더스', label: '2022 SSG', coinWin: 80, coinLose: 24,
+      batters: [['추신수', 'DH'], ['최지훈', 'CF'], ['최정', '3B'], ['한유섬', 'RF'], ['라가레스', 'LF'], ['박성한', 'SS'], ['최주환', '1B'], ['김성현', '2B'], ['김민식', 'C']],
+      sp: ['김광현', '폰트', '오원석', '박종훈', '노경은'], rp: ['서진용', '김재웅'] },
+    { name: '매우어려움', ovr: 90, teamId: 'lg', year: 2023, champ: '2023 LG 트윈스', label: '2023 LG', coinWin: 110, coinLose: 33,
+      batters: [['홍창기', 'RF'], ['박해민', 'CF'], ['김현수', 'DH'], ['오스틴', '1B'], ['오지환', 'SS'], ['문보경', '3B'], ['박동원', 'C'], ['문성주', 'LF'], ['신민재', '2B']],
+      sp: ['켈리', '최원태', '김윤식', '임찬규', '이정용'], rp: ['고우석', '함덕주'] },
+    { name: '마스터3', ovr: 100, teamId: 'kia', year: 2024, champ: '2024 KIA 타이거즈', label: '2024 KIA', coinWin: 150, coinLose: 45,
+      batters: [['박찬호', 'SS'], ['소크라테스', 'LF'], ['김도영', '3B'], ['최형우', 'DH'], ['나성범', 'RF'], ['김선빈', '2B'], ['서건창', '1B'], ['김태군', 'C'], ['최원준', 'CF']],
+      sp: ['네일', '양현종', '라우어', '황동재', '윤영철'], rp: ['정해영', '장현식'] },
+    { name: '마스터2', ovr: 110, teamId: 'lg', year: 2025, champ: '2025 LG 트윈스', label: '2025 LG', coinWin: 200, coinLose: 60,
+      batters: [['홍창기', 'RF'], ['신민재', '2B'], ['김현수', 'LF'], ['문보경', '1B'], ['오스틴', 'DH'], ['오지환', 'SS'], ['박동원', 'C'], ['구본혁', '3B'], ['박해민', 'CF']],
+      sp: ['톨허스트', '치리노스', '임찬규', '손주영', '송승기'], rp: ['유영찬', '김진성'] },
+    { name: '마스터1', ovr: 120, teamId: 'doosan', year: 2016, champ: '2016 두산 베어스', label: '2016 두산', coinWin: 260, coinLose: 78,
+      batters: [['민병헌', 'CF'], ['박건우', 'RF'], ['김재환', 'LF'], ['양의지', 'C'], ['오재일', '1B'], ['최주환', 'DH'], ['허경민', '3B'], ['김재호', 'SS'], ['오재원', '2B']],
+      sp: ['니퍼트', '보우덴', '장원준', '유희관', '함덕주'], rp: ['이현승', '김강률'] },
+    { name: '월드마스터', ovr: 130, teamId: 'kia', year: 2017, champ: '2017 KIA 타이거즈', label: '2017 KIA', coinWin: 350, coinLose: 105,
+      batters: [['버나디나', 'CF'], ['김선빈', 'SS'], ['최형우', 'LF'], ['이범호', '3B'], ['나지완', 'DH'], ['안치홍', '2B'], ['김주찬', '1B'], ['이명기', 'RF'], ['김민식', 'C']],
+      sp: ['양현종', '헥터', '팻딘', '임기영', '김윤동'], rp: ['김세현', '임창용'] }
+  ];
+  var TIER_OFF_BAT = [4, 3, 2, 0, -1, -2, -3, -4, 1];
+  var TIER_OFF_SP = [2, 1, 0, -1, -2];
+  var TIER_OFF_RP = [1, -1];
+
+  // v1.2.3 — 특별 상점 (레전드 코인 상점) — 아이템·재료만! 골든글러브/올스타 팩 없음!
+  var SP_SHOP_ITEMS = [
+    { id: 'sp_tc',    ico: '🎴', name: '훈련 카드 묶음',     desc: '훈련 카드 ×5 — 카드 훈련 경험치 +600', price: { lc: 20 },  give: { tc: 5 } },
+    { id: 'sp_hc',    ico: '⚒',  name: '강화 카드 묶음',     desc: '강화 카드 ×3 — 강화 성공률 보정 재료 3장', price: { lc: 30 },  give: { hc: 3 } },
+    { id: 'sp_lb',    ico: '🔓', name: '돌파권',             desc: '한계 돌파(+5 → +10) 재료 1장', price: { lc: 120 }, give: { lb: 1 } },
+    { id: 'sp_tk',    ico: '🎟', name: '스카우트권',         desc: '시즌 무작위 스카우트 1회 무료', price: { lc: 150 }, give: { tk: 1 } },
+    { id: 'sp_pt',    ico: '🔵', name: '포인트 주머니',      desc: '포인트 P 10,000', price: { lc: 25 },  give: { pt: 10000 } },
+    { id: 'sp_cash',  ico: '💰', name: '자금 가방',          desc: '자금 ₩500만', price: { lc: 30 },  give: { cash: 5000000 } },
+    { id: 'sp_lbox',  ico: '🎁', name: '랜덤박스',           desc: '열면 P · ₩ · 훈련/강화카드 · 돌파권 · 스카우트권 · 배지 · 레전드 코인이 랜덤!', price: { lc: 40 },  give: { lbox: 1 } },
+    { id: 'sp_gbadge', ico: '🥇', name: '골든 배지',         desc: '골든글러브 소집 재료 — 사용 시 재료 카드 1장 면제', price: { lc: 80 },  give: { gbadge: 1 } },
+    { id: 'sp_abadge', ico: '⭐', name: '올스타 배지',       desc: '올스타 소집 재료 — 사용 시 재료 카드 1장 면제', price: { lc: 60 },  give: { abadge: 1 } }
+  ];
+
+  // v1.2.3 — 랜덤박스 확률표 (합계 100)
+  var LBOX_TABLE = [
+    { key: 'pt',     w: 20 }, { key: 'cash',   w: 17 }, { key: 'tc', w: 15 }, { key: 'hc', w: 13 },
+    { key: 'lb',     w: 8 },  { key: 'tk',     w: 8 },  { key: 'gbadge', w: 5 }, { key: 'abadge', w: 6 }, { key: 'lc', w: 8 }
+  ];
 
   // 출석체크 7일
   var ATTEND_REWARDS = [
     { pt: 2000 }, { tc: 2 }, { pt: 3000 }, { hc: 2 }, { pt: 5000 }, { tc: 3 }, { tk: 1 }
   ];
 
-  // 가이드 미션 8단계
-  var MISSIONS = [
-    { id: 'train',   ico: '🎴', name: '선수단에서 카드 1장 훈련하기',       reward: { pt: 3000 } },
-    { id: 'enhance', ico: '⚒',  name: '카드 강화 +1 달성하기',                reward: { hc: 2 } },
-    { id: 'lineup',  ico: '👥', name: '라인업 ⚡자동 편성 사용하기',          reward: { pt: 2000 } },
-    { id: 'game',    ico: '⚾', name: '리그에서 첫 경기 진행하기',            reward: { cash: 5000000 } },
-    { id: 'scout',   ico: '🎯', name: '스카우트 1회 이용하기',                reward: { tc: 2 } },
-    { id: 'national', ico: '🇰🇷', name: '국가대표 소집 1회 성공하기',          reward: { pt: 5000 } },
-    { id: 'win3',    ico: '🏆', name: '리그 3경기 승리하기',                  reward: { tk: 1 } },
-    { id: 'champ',   ico: '👑', name: '시즌 우승(챔피언) 달성하기',           reward: { pt: 20000, cash: 20000000 } }
+  // v1.2.3 — 진짜 업적 (가이드 미션 제거) · 3탭: 경험 · 플레이 · 달성
+  var ACH_TABS = [
+    { id: 'exp',  ico: '🌱', name: '경험',   desc: '처음 해보는 순간들' },
+    { id: 'play', ico: '🎮', name: '플레이', desc: '쌓아가는 누적 기록' },
+    { id: 'ach',  ico: '🏆', name: '달성',   desc: '높은 목표에 도전' }
   ];
+  function achStat(key) { return (save && save.stat && save.stat[key]) || 0; }
+  function achDexCount() { return save ? Object.keys(save.dex || {}).filter(function (k) { return DATA.cardByUid[k]; }).length : 0; }
+  function achSpecialCount() { return save ? ((save.stat.national || 0) + (save.stat.ggcall || 0) + (save.stat.ascall || 0)) : 0; }
+  function achMaxGroup() {
+    if (!save) return 0;
+    var r = (save.league && save.league.rank) || 0;
+    if (save.stat && save.stat.maxRank != null && save.stat.maxRank > r) r = save.stat.maxRank;
+    return Math.floor(r / 3);
+  }
+  function achEventWins() { return (save && save.eventWins) || 0; }
+  function achAvgOvr() { return save ? Math.floor(teamPower().avg) : 0; }
+  var ACH_DEFS = (function () {
+    var out = [];
+    function add(tab, ico, name, target, cur, reward) { out.push({ id: tab + '_' + (out.length + 1), tab: tab, ico: ico, name: name, target: target, cur: cur, reward: reward }); }
+    // ── 경험 업적 ──
+    add('exp', '🎬', '첫 취임 — 감독으로 첫 출근', 1, function () { return 1; }, { pt: 3000, tc: 2 });
+    add('exp', '⚾', '첫 승리', 1, function () { return achStat('wins'); }, { pt: 3000, cash: 1000000 });
+    add('exp', '🎴', '첫 훈련', 1, function () { return achStat('trains'); }, { tc: 2 });
+    add('exp', '⚒', '첫 강화', 1, function () { return achStat('enhances'); }, { hc: 2 });
+    add('exp', '🎯', '첫 스카우트', 1, function () { return achStat('scouts'); }, { tk: 1 });
+    add('exp', '⚡', '첫 임팩트 영입', 1, function () { return achStat('impact'); }, { pt: 4000 });
+    add('exp', '🎖', '첫 특별 소집 (국가대표 · 골든글러브 · 올스타)', 1, achSpecialCount, { lc: 30 });
+    add('exp', '🏆', '첫 우승 레전드 승부 도전', 1, function () { return achStat('eventPlays'); }, { lc: 15 });
+    add('exp', '🏅', '첫 우승 레전드 승리', 1, achEventWins, { lc: 40, lbox: 1 });
+    add('exp', '👥', '첫 라인업 자동 편성', 1, function () { return achStat('autoLineup'); }, { pt: 2000 });
+    add('exp', '📅', '첫 출석체크', 1, function () { return achStat('attends'); }, { tc: 2 });
+    add('exp', '👑', '첫 리그 우승', 1, function () { return achStat('champs'); }, { pt: 20000, cash: 10000000, lc: 50 });
+    // ── 플레이 업적 ──
+    add('play', '⚾', '누적 경기 5경기', 5, function () { return achStat('games'); }, { tc: 2 });
+    add('play', '⚾', '누적 경기 20경기', 20, function () { return achStat('games'); }, { pt: 5000, cash: 3000000 });
+    add('play', '⚾', '누적 경기 50경기', 50, function () { return achStat('games'); }, { hc: 5 });
+    add('play', '⚾', '누적 경기 100경기', 100, function () { return achStat('games'); }, { lc: 100, lb: 1 });
+    add('play', '🎉', '누적 승리 3승', 3, function () { return achStat('wins'); }, { pt: 3000 });
+    add('play', '🎉', '누적 승리 10승', 10, function () { return achStat('wins'); }, { cash: 5000000 });
+    add('play', '🎉', '누적 승리 30승', 30, function () { return achStat('wins'); }, { lc: 80, tk: 1 });
+    add('play', '🎉', '누적 승리 70승', 70, function () { return achStat('wins'); }, { lc: 200, lb: 2 });
+    add('play', '🎴', '누적 훈련 5회', 5, function () { return achStat('trains'); }, { pt: 3000 });
+    add('play', '🎴', '누적 훈련 20회', 20, function () { return achStat('trains'); }, { tc: 5 });
+    add('play', '🎴', '누적 훈련 50회', 50, function () { return achStat('trains'); }, { lc: 60, hc: 5 });
+    add('play', '⚒', '누적 강화 5회', 5, function () { return achStat('enhances'); }, { pt: 4000 });
+    add('play', '⚒', '누적 강화 15회', 15, function () { return achStat('enhances'); }, { hc: 5 });
+    add('play', '⚒', '누적 강화 30회', 30, function () { return achStat('enhances'); }, { lc: 80, lb: 1 });
+    add('play', '🎯', '누적 스카우트 10회', 10, function () { return achStat('scouts'); }, { tk: 1 });
+    add('play', '🎯', '누적 스카우트 30회', 30, function () { return achStat('scouts'); }, { pt: 10000 });
+    add('play', '🎯', '누적 스카우트 100회', 100, function () { return achStat('scouts'); }, { lc: 120, gbadge: 1 });
+    add('play', '🏆', '우승 레전드 승부 3승', 3, achEventWins, { lc: 30 });
+    add('play', '🏆', '우승 레전드 승부 10승', 10, achEventWins, { lc: 80, lbox: 2 });
+    add('play', '🏆', '우승 레전드 승부 30승', 30, achEventWins, { lc: 200, lbox: 3 });
+    // ── 달성 업적 ──
+    add('ach', '📚', '도감 50장 수집', 50, achDexCount, { pt: 5000 });
+    add('ach', '📚', '도감 150장 수집', 150, achDexCount, { lc: 40 });
+    add('ach', '📚', '도감 500장 수집', 500, achDexCount, { lc: 100, lbox: 2 });
+    add('ach', '📚', '도감 1,000장 수집', 1000, achDexCount, { lc: 250, gbadge: 1, abadge: 1 });
+    add('ach', '📈', '아마추어 리그 승격', 1, achMaxGroup, { pt: 8000 });
+    add('ach', '📈', '세미프로 리그 승격', 2, achMaxGroup, { lc: 40 });
+    add('ach', '📈', '익스트림 리그 승격', 3, achMaxGroup, { pt: 15000 });
+    add('ach', '📈', '프로 리그 승격', 4, achMaxGroup, { lc: 60 });
+    add('ach', '📈', '마스터 리그 승격', 5, achMaxGroup, { lc: 100, lb: 1 });
+    add('ach', '📈', '그랜드마스터 리그 승격', 6, achMaxGroup, { lc: 150, tk: 2 });
+    add('ach', '📈', '월드챔피언십 리그 승격', 7, achMaxGroup, { lc: 300, lbox: 3 });
+    add('ach', '👑', '리그 우승 1회', 1, function () { return achStat('champs'); }, { pt: 10000, lc: 30 });
+    add('ach', '👑', '리그 우승 3회', 3, function () { return achStat('champs'); }, { lc: 100, lb: 2 });
+    add('ach', '👑', '리그 우승 5회', 5, function () { return achStat('champs'); }, { lc: 200, lbox: 3 });
+    add('ach', '💪', '평균 OVR 60 달성', 60, achAvgOvr, { pt: 5000 });
+    add('ach', '💪', '평균 OVR 70 달성', 70, achAvgOvr, { lc: 50 });
+    add('ach', '💪', '평균 OVR 80 달성', 80, achAvgOvr, { lc: 120, lbox: 1 });
+    add('ach', '💪', '평균 OVR 90 달성', 90, achAvgOvr, { lc: 250, lb: 2 });
+    return out;
+  })();
+  function achDone(a) { return Math.min(a.target, a.cur() || 0) >= a.target; }
+  function achIsClaimed(a) { return !!(save && save.ach && save.ach.claimed && save.ach.claimed[a.id]); }
+  function achClaimableCount() {
+    if (!save) return 0;
+    var n = 0;
+    for (var i = 0; i < ACH_DEFS.length; i++) if (!achIsClaimed(ACH_DEFS[i]) && achDone(ACH_DEFS[i])) n++;
+    return n;
+  }
+  function claimAchievement(id) {
+    if (!save || !save.ach) return { ok: false };
+    var a = null;
+    for (var i = 0; i < ACH_DEFS.length; i++) if (ACH_DEFS[i].id === id) a = ACH_DEFS[i];
+    if (!a || achIsClaimed(a) || !achDone(a)) return { ok: false };
+    save.ach.claimed[a.id] = true;
+    applyReward(a.reward);
+    saveGame();
+    return { ok: true, ach: a };
+  }
 
   // 패치노트
   var PATCH_NOTES = [
+    {
+      version: 'v1.2.3', date: '2026-12-29', title: '특별 소집 통일 · 업적 3탭 · 우승 레전드 승부 이벤트 · 특별 상점!',
+      items: [
+        '🎯 <b>스카우트 정리</b> — <b>골든글러브 스카우트를 삭제</b>했습니다. 스카우트는 <b>라이브 · 시즌 무작위 · 임팩트</b> 3종만 남았습니다.',
+        '🎖 <b>특별 소집 허브 (3탭)</b> — <b>🇰🇷 국가대표 소집</b> · <b>🥇 골든글러브 소집</b> · <b>⭐ 올스타 소집</b>이 하나의 페이지로 통일되었습니다. 골든글러브·올스타는 <b>팩이 아니라 소집 단계</b>를 거쳐 획득합니다!<br>· 국가대표: 기본 카드 + P 20,000 + ₩1,000만 + 재료 카드 2장 → 국가대표 ★5<br>· 골든글러브: 골든글러브 수상 선수의 기본 카드 + P 15,000 + ₩800만 + 재료 카드 2장 (+ 선택 <b>골든 배지</b>) → 골든글러브 ★5<br>· 올스타: 올스타 선수의 기본 카드 + P 12,000 + ₩600만 + 재료 카드 1장 (+ 선택 <b>올스타 배지</b>) → 올스타 ★5<br>배지 아이템을 함께 넣으면 재료 카드 1장을 면제합니다.',
+        '🏆 <b>업적 전면 개편 — 진짜 업적 3탭</b> — 가이드 미션을 빼고 <b>경험 · 플레이 · 달성</b> 3탭으로 나눴습니다. 각 업적은 진행도 바(cur / target) · 보상(P · ₩ · 스카우트권 · 훈련/강화카드 · 돌파권 · 레전드 코인 등) · <b>[받기]</b> 버튼을 가집니다. 홈의 업적 버튼 알림 점도 3탭 전체에서 받을 수 있는 업적을 표시합니다.',
+        '🏆 <b>이벤트 — 우승 레전드 승부 (기간 ~ 2027.01.17)</b> — 실제 KBO 한국시리즈 우승팀·우승 시즌 라인업과 붙는 10단계 난이도!<br>· <b>매우쉬움(OVR 40) → 쉬움(50) → 보통(60) → 약간어려움(70) → 어려움(80) → 매우어려움(90) → 마스터3(100) → 마스터2(110) → 마스터1(120) → 월드마스터(130)</b><br>· 상대: 2018 SK · 2019 두산 · 2020 NC · 2021 KT · 2022 SSG · 2023 LG · 2024 KIA · 2025 LG · 2016 두산 · 2017 KIA<br>· 기존 <b>탑다운 라이브 중계</b>로 관전하거나 빠른 시뮬로 바로 결과를 받습니다. 승리 시 <b>레전드 코인</b>(10 → 350) + <b>랜덤박스</b>, 패배 시 약 30% 위로 코인!',
+        '🛒 <b>특별 상점 (레전드 코인 상점)</b> — 상점의 <b>일반 상점 / 특별 상점</b> 서브탭과 우승 레전드 승부 안에서 들어올 수 있습니다. <b>레전드 코인</b>으로 훈련 카드 묶음 · 강화 카드 묶음 · 돌파권 · 스카우트권 · 포인트 주머니 · 자금 가방 · 랜덤박스 · 골든 배지 · 올스타 배지를 구매합니다. <b>골든글러브 · 올스타 카드 팩은 없습니다!</b>',
+        '🎁 <b>랜덤박스</b> — 승리로 받거나 특별 상점에서 구매한 랜덤박스를 열면 P · ₩ · 훈련/강화카드 · 돌파권 · 스카우트권 · 골든/올스타 배지 · 보너스 레전드 코인이 랜덤으로 나옵니다.',
+        '🔁 <b>기존 저장 자동 호환</b> — v1.2.2 저장에 새 재화(레전드 코인 · 랜덤박스 · 골든 배지 · 올스타 배지)와 업적 기록을 자동으로 채워 그대로 이어서 플레이합니다.'
+      ]
+    },
     {
       version: 'v1.2.2', date: '2026-12-29', title: '경기 종료 승리팀만 골드 · 선수 이름 전체 표시 · 실제 액션 사진!',
       items: [
@@ -210,7 +369,7 @@
   var DATA = {
     teams: [], teamById: {}, cards: [], cardByUid: {}, byType: { live: [], impact: [], signature: [], gg: [], allstar: [], national: [] },
     liveByStar: { 1: [], 2: [], 3: [], 4: [], 5: [] }, livePast: [], livePastByStar: { 1: [], 2: [], 3: [], 4: [], 5: [] },
-    liveSeedStar: {}, live2026ByTeam: {}, ai2026ByTeam: {}, nationalByName: {}, allByName: {}, years: [], aiBase: {}, counts: {}
+    liveSeedStar: {}, live2026ByTeam: {}, ai2026ByTeam: {}, nationalByName: {}, ggByName: {}, allstarByName: {}, allByName: {}, years: [], aiBase: {}, counts: {}
   };
 
   function initData(teamsJson, playersJson) {
@@ -222,7 +381,7 @@
     DATA.byType = { live: [], impact: [], signature: [], gg: [], allstar: [], national: [] };
     DATA.liveByStar = { 1: [], 2: [], 3: [], 4: [], 5: [] };
     DATA.livePast = []; DATA.livePastByStar = { 1: [], 2: [], 3: [], 4: [], 5: [] };
-    DATA.liveSeedStar = {}; DATA.live2026ByTeam = {}; DATA.ai2026ByTeam = {}; DATA.nationalByName = {}; DATA.allByName = {};
+    DATA.liveSeedStar = {}; DATA.live2026ByTeam = {}; DATA.ai2026ByTeam = {}; DATA.nationalByName = {}; DATA.ggByName = {}; DATA.allstarByName = {}; DATA.allByName = {};
     // v1.2.1 카드 전개 — players.json 의 compact seed(base) 798개에서
     // 모든 (시즌, 선수)마다 라이브 ★1~★5 각각 별도 카드 5장(성급 고정 · 승급 없음) + 임팩트 1장을 생성한다.
     // base[i] = [year, teamId, name, pos, role, pid, kboId, photo, photoType, ovr, baseStar, desc, note, statsArr]
@@ -316,6 +475,14 @@
         if (!DATA.nationalByName[c.name]) DATA.nationalByName[c.name] = [];
         DATA.nationalByName[c.name].push(c);
       }
+      if (c.cardType === 'gg') {
+        if (!DATA.ggByName[c.name]) DATA.ggByName[c.name] = [];
+        DATA.ggByName[c.name].push(c);
+      }
+      if (c.cardType === 'allstar') {
+        if (!DATA.allstarByName[c.name]) DATA.allstarByName[c.name] = [];
+        DATA.allstarByName[c.name].push(c);
+      }
     }
     // AI 팀 기준 전력 (2026 라이브 ★5 카드 평균 OVR — v1.1.0 의 기본 OVR 평균과 동일)
     for (i = 0; i < DATA.teams.length; i++) {
@@ -338,9 +505,10 @@
      4. 저장
      ------------------------------------------------------------------ */
   var save = null;
-  var ui = { tab: 'home', roster: { role: 'all', type: 'all', team: 'all' }, league: { sub: 'stand', myOnly: false }, dex: { type: 'all', team: 'all', year: 'all', star: 'all', limit: 120 }, mgmt: { sub: 'dex' }, modal: null, page: null, ob: { step: 1, manager: '', teamId: null, rep: null } };
+  var ui = { tab: 'home', roster: { role: 'all', type: 'all', team: 'all' }, league: { sub: 'stand', myOnly: false }, dex: { type: 'all', team: 'all', year: 'all', star: 'all', limit: 120 }, mgmt: { sub: 'dex' }, shop: { sub: 'normal' }, call: { tab: 'national' }, ach: { tab: 'exp' }, modal: null, page: null, ob: { step: 1, manager: '', teamId: null, rep: null } };
 
-  function defaultRes() { return { pt: 20000, cash: 40000000, tc: 6, hc: 4, lb: 2, tk: 1 }; }
+  function defaultRes() { return { pt: 20000, cash: 40000000, tc: 6, hc: 4, lb: 2, tk: 1, lc: 0, lbox: 0, gbadge: 0, abadge: 0 }; }
+  function defaultStat() { return { games: 0, wins: 0, losses: 0, draws: 0, trains: 0, enhances: 0, autoLineup: 0, scouts: 0, national: 0, champs: 0, ggcall: 0, ascall: 0, impact: 0, attends: 0, eventPlays: 0, maxRank: 0 }; }
 
   function newSave(manager, teamId, repUid) {
     var s = {
@@ -352,7 +520,9 @@
       league: null,
       attend: { last: '', streak: 0, day: 0 },
       missions: { claimed: {} },
-      stat: { games: 0, wins: 0, losses: 0, draws: 0, trains: 0, enhances: 0, autoLineup: 0, scouts: 0, national: 0, champs: 0 },
+      ach: { claimed: {} },
+      eventWins: 0,
+      stat: defaultStat(),
       seasonNo: 1
     };
     save = s;
@@ -403,7 +573,8 @@
       });
       s.dex = dex1;
       s.res = s.res || defaultRes();
-      ['pt', 'cash', 'tc', 'hc', 'lb', 'tk'].forEach(function (k) { if (typeof s.res[k] !== 'number' || isNaN(s.res[k])) s.res[k] = defaultRes()[k]; });
+      var dRes = defaultRes();
+      Object.keys(dRes).forEach(function (k) { if (typeof s.res[k] !== 'number' || isNaN(s.res[k])) s.res[k] = dRes[k]; });
       s.roster = (s.roster || []).filter(function (c) { return c && DATA.cardByUid[c.card]; });
       // v1.2.1 — 모든 카드 성급은 데이터 카드의 고정 성급으로 맞춘다
       s.roster.forEach(function (c) { c.star = DATA.cardByUid[c.card].star; s.dex[c.card] = true; });
@@ -418,7 +589,14 @@
       s.lineup.rp = s.lineup.rp.map(function (u) { return u && uids[u] ? u : null; });
       s.attend = s.attend || { last: '', streak: 0, day: 0 };
       s.missions = s.missions || { claimed: {} };
-      s.stat = s.stat || { games: 0, wins: 0, losses: 0, draws: 0, trains: 0, enhances: 0, autoLineup: 0, scouts: 0, national: 0, champs: 0 };
+      // v1.2.3 — 업적(3탭) · 이벤트 승리 · 새 통계 필드 마이그레이션
+      if (!s.ach || typeof s.ach !== 'object') s.ach = { claimed: {} };
+      if (!s.ach.claimed || typeof s.ach.claimed !== 'object') s.ach.claimed = {};
+      if (typeof s.eventWins !== 'number' || isNaN(s.eventWins)) s.eventWins = 0;
+      if (!s.stat || typeof s.stat !== 'object') s.stat = defaultStat();
+      var dStat = defaultStat();
+      Object.keys(dStat).forEach(function (k) { if (typeof s.stat[k] !== 'number' || isNaN(s.stat[k])) s.stat[k] = dStat[k]; });
+      if (s.league && typeof s.league.rank === 'number' && s.stat.maxRank < s.league.rank) s.stat.maxRank = s.league.rank;
       if (!s.nextUid) s.nextUid = s.roster.length + 1;
       if (!s.version || s.version !== VERSION) s.version = VERSION;   // v1.0.0 저장도 UID 그대로 호환
       return s;
@@ -673,10 +851,12 @@
   }
 
   /* ---- 경기 시뮬레이션 (이닝·타석 단위) ---- */
-  function simulateGame(homeId, awayId) {
-    var homePow = r1(myPowerFor(homeId) + 1.0), awayPow = myPowerFor(awayId);   // 홈 어드밴티지 +1.0
-    var homePlay = homeId === save.teamId ? myLineupPlayers() : aiLineupPlayers(homeId);
-    var awayPlay = awayId === save.teamId ? myLineupPlayers() : aiLineupPlayers(awayId);
+  function simulateGame(homeId, awayId, opts) {
+    opts = opts || {};
+    var homePow = opts.homePow != null ? opts.homePow : r1(myPowerFor(homeId) + 1.0);
+    var awayPow = opts.awayPow != null ? opts.awayPow : myPowerFor(awayId);   // 홈 어드밴티지 +1.0
+    var homePlay = opts.homePlay || (homeId === save.teamId ? myLineupPlayers() : aiLineupPlayers(homeId));
+    var awayPlay = opts.awayPlay || (awayId === save.teamId ? myLineupPlayers() : aiLineupPlayers(awayId));
     var homeT = teamOf(homeId), awayT = teamOf(awayId);
     var lines = { away: [], home: [] };
     var box = { away: null, home: null };
@@ -898,8 +1078,8 @@
     mvp = cands[0] || null;
 
     return {
-      homeId: homeId, awayId: awayId, homeName: homeT.short, awayName: awayT.short,
-      homeFull: homeT.name, awayFull: awayT.name,
+      homeId: homeId, awayId: awayId, homeName: opts.homeName || homeT.short, awayName: opts.awayName || awayT.short,
+      homeFull: opts.homeFull || homeT.name, awayFull: opts.awayFull || awayT.name,
       homeColor: homeT.color, awayColor: awayT.color,
       hs: homeScore, as: awayScore, winnerId: winnerId, draw: draw,
       lines: lines, plays: plays, box: { home: box.home, away: box.away }, mvp: mvp,
@@ -1016,6 +1196,7 @@
     if (isChamp && lg.rank < RANKS.length - 1) {
       lg.awards.rankedUp = true;
       lg.awards.nextRank = lg.rank + 1;
+      save.stat.maxRank = Math.max(save.stat.maxRank || 0, lg.rank + 1);
     }
     saveGame();
   }
@@ -1024,6 +1205,7 @@
     var lg = save.league;
     var nextRank = lg.awards && lg.awards.rankedUp ? lg.rank + 1 : lg.rank;
     save.seasonNo = (save.seasonNo || 1) + 1;
+    save.stat.maxRank = Math.max(save.stat.maxRank || 0, nextRank);
     save.league = newLeague(nextRank, save.seasonNo);
     saveGame();
   }
@@ -1036,6 +1218,10 @@
     if (rw.hc) save.res.hc += rw.hc;
     if (rw.lb) save.res.lb += rw.lb;
     if (rw.tk) save.res.tk += rw.tk;
+    if (rw.lc) save.res.lc += rw.lc;
+    if (rw.lbox) save.res.lbox += rw.lbox;
+    if (rw.gbadge) save.res.gbadge += rw.gbadge;
+    if (rw.abadge) save.res.abadge += rw.abadge;
   }
 
   function rewardText(rw) {
@@ -1046,6 +1232,10 @@
     if (rw.hc) parts.push('강화카드 ×' + rw.hc);
     if (rw.lb) parts.push('돌파권 ×' + rw.lb);
     if (rw.tk) parts.push('스카우트권 ×' + rw.tk);
+    if (rw.lc) parts.push('레전드 코인 ×' + fmtInt(rw.lc));
+    if (rw.lbox) parts.push('랜덤박스 ×' + rw.lbox);
+    if (rw.gbadge) parts.push('골든 배지 ×' + rw.gbadge);
+    if (rw.abadge) parts.push('올스타 배지 ×' + rw.abadge);
     return parts.join(' · ');
   }
 
@@ -1131,13 +1321,12 @@
     if (kind === 'live') return DATA.byType.live;
     if (kind === 'season') return DATA.livePast;
     if (kind === 'impact') return DATA.byType.impact;
-    if (kind === 'gg') return DATA.byType.gg;
-    // v1.2.0: 올스타·국가대표는 스카우트 대상이 아닙니다 (국가대표는 국가대표 소집으로 획득)
+    // v1.2.3: 골든글러브 스카우트 삭제 — 골든글러브·올스타·국가대표는 스카우트 대상이 아니며 특별 소집으로만 획득!
     return [];
   }
 
   // v1.2.1 — 라이브·시즌 스카우트: 성급을 먼저 확률(40/25/18/11/6%)로 뽑고,
-  // 그 성급의 라이브 카드(고정 성급) 중 무작위로 1장! (임팩트·골든글러브는 고정 성급 풀에서 뽑음)
+  // 그 성급의 라이브 카드(고정 성급) 중 무작위로 1장! (임팩트는 고정 성급 풀에서 뽑음)
   function rollScoutData(kind) {
     if (kind === 'live' || kind === 'season') {
       var star = rollLiveStar();
@@ -1170,6 +1359,7 @@
       var card = addCard(d.uid, d.star, true);   // 카드 성급은 고정 (d.star)
       var k = cardCalc(card);
       results.push({ card: card, src: d, ovr: k.ovr, star: card.star, isNew: false });
+      if (d.cardType === 'impact') save.stat.impact = (save.stat.impact || 0) + 1;
     }
     save.stat.scouts = (save.stat.scouts || 0) + 1;
     saveGame();
@@ -1303,63 +1493,65 @@
     return { ok: true, limitLv: c.limitLv, maxEnh: ENH_MAX_BASE + c.limitLv, usedCard: '돌파권' };
   }
 
-  /* ---- 국가대표 소집 ---- */
-  function actNationalCall(baseUid, targetDataUid, matUids) {
+  /* ---- v1.2.3 특별 소집 (국가대표 · 골든글러브 · 올스타 통일) ---- */
+  function callMapOf(kind) {
+    if (kind === 'national') return DATA.nationalByName;
+    if (kind === 'gg') return DATA.ggByName;
+    if (kind === 'allstar') return DATA.allstarByName;
+    return {};
+  }
+  function callCandidateNames(kind) {
+    var map = callMapOf(kind), names = {};
+    if (!save) return [];
+    save.roster.forEach(function (c) { var s = srcOf(c); if (s && map[s.name]) names[s.name] = 1; });
+    return Object.keys(names).sort();
+  }
+  function actSpecialCall(kind, baseUid, targetDataUid, matUids, opts) {
+    var cost = CALL_COST[kind];
+    if (!cost) return { ok: false, msg: '알 수 없는 소집 종류입니다.' };
     var c = findCard(baseUid); if (!c) return { ok: false, msg: '기본 카드를 찾을 수 없습니다.' };
     var src = srcOf(c);
     var d = DATA.cardByUid[targetDataUid];
-    if (!d || d.cardType !== 'national' || d.name !== src.name) return { ok: false, msg: '국가대표 카드 정보가 올바르지 않습니다.' };
-    if ((save.res.pt || 0) < NAT_COST.pt) return { ok: false, msg: '포인트가 부족합니다. (필요 P ' + fmtInt(NAT_COST.pt) + ')' };
-    if ((save.res.cash || 0) < NAT_COST.cash) return { ok: false, msg: '자금이 부족합니다. (필요 ' + fmtWon(NAT_COST.cash) + ')' };
-    if (!matUids || matUids.length < NAT_COST.mats) return { ok: false, msg: '재료 카드 ' + NAT_COST.mats + '장을 선택해 주세요.' };
+    if (!d || d.cardType !== kind || d.name !== src.name) return { ok: false, msg: cost.label + ' 카드 정보가 올바르지 않습니다.' };
+    if ((save.res.pt || 0) < cost.pt) return { ok: false, msg: '포인트가 부족합니다. (필요 P ' + fmtInt(cost.pt) + ')' };
+    if ((save.res.cash || 0) < cost.cash) return { ok: false, msg: '자금이 부족합니다. (필요 ' + fmtWon(cost.cash) + ')' };
+    var useBadge = !!(opts && opts.useBadge);
+    if (useBadge) {
+      if (!cost.badge) return { ok: false, msg: '국가대표 소집에는 배지 아이템이 없습니다.' };
+      if ((save.res[cost.badge] || 0) < 1) return { ok: false, msg: cost.badgeName + '가 없습니다.' };
+    }
+    var needMats = Math.max(0, cost.mats - (useBadge ? 1 : 0));
     var mats = [];
+    matUids = matUids || [];
     for (var i = 0; i < matUids.length; i++) {
       var m = findCard(matUids[i]);
       if (!m || m.uid === baseUid) return { ok: false, msg: '재료 카드가 올바르지 않습니다.' };
       if (!mats.some(function (x) { return x.uid === m.uid; })) mats.push(m);
     }
-    if (mats.length < NAT_COST.mats) return { ok: false, msg: '재료 카드 ' + NAT_COST.mats + '장이 필요합니다.' };
-    save.res.pt -= NAT_COST.pt; save.res.cash -= NAT_COST.cash;
+    if (mats.length < needMats) return { ok: false, msg: '재료 카드 ' + needMats + '장이 필요합니다.' };
+    if (mats.length > needMats) mats = mats.slice(0, needMats);
+    save.res.pt -= cost.pt; save.res.cash -= cost.cash;
+    if (useBadge && cost.badge) save.res[cost.badge] -= 1;
     mats.forEach(function (m) { removeCard(m.uid); });
-    // 기본 카드를 국가대표 카드로 변환 (성장 정보 초기화)
+    // 기본 카드를 대상 카드(국가대표/골든글러브/올스타 ★5)로 변환 (성장 정보 초기화)
     var idx = -1; for (i = 0; i < save.roster.length; i++) if (save.roster[i].uid === baseUid) { idx = i; break; }
-    save.roster[idx] = { uid: c.uid, card: d.uid, star: 5, lv: 0, exp: 0, enh: 0, enhAlloc: [], trainAlloc: [], limitLv: 0, failStreak: 0 };
+    if (idx < 0) return { ok: false, msg: '기본 카드를 찾을 수 없습니다.' };
+    save.roster[idx] = { uid: c.uid, card: d.uid, star: d.star || 5, lv: 0, exp: 0, enh: 0, enhAlloc: [], trainAlloc: [], limitLv: 0, failStreak: 0 };
     save.dex[d.uid] = true;
-    save.stat.national = (save.stat.national || 0) + 1;
+    if (kind === 'national') save.stat.national = (save.stat.national || 0) + 1;
+    else if (kind === 'gg') save.stat.ggcall = (save.stat.ggcall || 0) + 1;
+    else if (kind === 'allstar') save.stat.ascall = (save.stat.ascall || 0) + 1;
     saveGame();
-    return { ok: true, card: save.roster[idx], src: d };
+    return { ok: true, card: save.roster[idx], src: d, kind: kind, badgeUsed: useBadge };
+  }
+  // 기존 국가대표 소집 함수 (하위 호환)
+  function actNationalCall(baseUid, targetDataUid, matUids) {
+    return actSpecialCall('national', baseUid, targetDataUid, matUids);
   }
 
   /* ------------------------------------------------------------------
-     11. 출석 / 미션 / 상점
+     11. 출석 / 업적 / 상점 / 이벤트
      ------------------------------------------------------------------ */
-  function missionDone(id) {
-    var s = save.stat || {};
-    switch (id) {
-      case 'train': return (s.trains || 0) >= 1;
-      case 'enhance': return (s.enhances || 0) >= 1;
-      case 'lineup': return (s.autoLineup || 0) >= 1;
-      case 'game': return (s.games || 0) >= 1;
-      case 'scout': return (s.scouts || 0) >= 1;
-      case 'national': return (s.national || 0) >= 1;
-      case 'win3': return (s.wins || 0) >= 3;
-      case 'champ': return (s.champs || 0) >= 1;
-    }
-    return false;
-  }
-  function nextMission() {
-    for (var i = 0; i < MISSIONS.length; i++) if (!save.missions.claimed[MISSIONS[i].id]) return { m: MISSIONS[i], idx: i, done: missionDone(MISSIONS[i].id) };
-    return null;
-  }
-  function claimMission(id) {
-    var m = null; for (var i = 0; i < MISSIONS.length; i++) if (MISSIONS[i].id === id) m = MISSIONS[i];
-    if (!m || save.missions.claimed[id] || !missionDone(id)) return { ok: false };
-    save.missions.claimed[id] = true;
-    applyReward(m.reward);
-    saveGame();
-    return { ok: true, mission: m };
-  }
-
   function attendStatus() {
     var a = save.attend || { last: '', streak: 0, day: 0 };
     var today = todayStr();
@@ -1378,6 +1570,7 @@
     a.streak = (a.last === ystr) ? (a.streak || 0) + 1 : 1;
     a.last = today;
     a.day = day % 7;
+    save.stat.attends = (save.stat.attends || 0) + 1;
     saveGame();
     return { ok: true, day: day, reward: rw };
   }
@@ -1401,6 +1594,137 @@
     applyReward(it.give);
     saveGame();
     return { ok: true, item: it };
+  }
+
+  /* ---- v1.2.3 특별 상점 (레전드 코인 상점) — 아이템·재료만! 카드 팩 없음! ---- */
+  function buySpecialShop(id) {
+    var it = null; for (var i = 0; i < SP_SHOP_ITEMS.length; i++) if (SP_SHOP_ITEMS[i].id === id) it = SP_SHOP_ITEMS[i];
+    if (!it) return { ok: false, msg: '상품을 찾을 수 없습니다.' };
+    if ((save.res.lc || 0) < (it.price.lc || 0)) return { ok: false, msg: '레전드 코인이 부족합니다. (필요 ' + fmtInt(it.price.lc) + ')' };
+    save.res.lc -= it.price.lc;
+    applyReward(it.give);
+    saveGame();
+    return { ok: true, item: it };
+  }
+
+  /* ---- v1.2.3 이벤트: 우승 레전드 승부 (~ 2027.01.17) ---- */
+  function eventDday() {
+    var endDay = new Date('2027-01-17T00:00:00+09:00').getTime();
+    var now = new Date();
+    var todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    var diff = Math.round((endDay - todayStart) / 86400000);
+    if (diff < 0) return { over: true, days: 0, text: '기간 종료' };
+    return { over: false, days: diff, text: diff === 0 ? 'D-DAY' : 'D-' + diff };
+  }
+  function eventTierLineup(tierIdx) {
+    var t = EVENT_TIERS[tierIdx];
+    var batters = t.batters.map(function (b, i) { return { name: b[0], pos: b[1], slot: POS_ORDER[i], ovr: t.ovr + TIER_OFF_BAT[i] }; });
+    var sp = t.sp.map(function (n, i) { return { name: n, pos: 'SP', ovr: t.ovr + TIER_OFF_SP[i] }; });
+    var rp = t.rp.map(function (n, i) { return { name: n, pos: 'RP', ovr: t.ovr + TIER_OFF_RP[i] }; });
+    return { batters: batters, sp: sp, rp: rp };
+  }
+  function simulateEventGame(tierIdx) {
+    var t = EVENT_TIERS[tierIdx];
+    if (!t) return null;
+    var myPow = r1(teamPower().power + 1.0);   // 홈 어드밴티지 +1.0 (내 팀 홈)
+    return simulateGame(save.teamId, t.teamId, {
+      homePow: myPow, awayPow: t.ovr,
+      awayPlay: eventTierLineup(tierIdx),
+      homeName: teamShort(save.teamId), awayName: t.label,
+      homeFull: teamOf(save.teamId).name, awayFull: t.champ
+    });
+  }
+  function recordEventResult(sim, ctx) {
+    var tierIdx = ctx && ctx.tier != null ? ctx.tier : 0;
+    var t = EVENT_TIERS[tierIdx];
+    var win = sim.winnerId === save.teamId, draw = !!sim.draw;
+    save.stat.games = (save.stat.games || 0) + 1;
+    save.stat.eventPlays = (save.stat.eventPlays || 0) + 1;
+    if (win) {
+      save.stat.wins = (save.stat.wins || 0) + 1;
+      save.eventWins = (save.eventWins || 0) + 1;
+    } else if (draw) save.stat.draws = (save.stat.draws || 0) + 1;
+    else save.stat.losses = (save.stat.losses || 0) + 1;
+    var lc = win ? t.coinWin : t.coinLose;
+    save.res.lc = (save.res.lc || 0) + lc;
+    if (win) save.res.lbox = (save.res.lbox || 0) + 1;
+    save.lastEventTier = tierIdx;
+    saveGame();
+    return { win: win, draw: draw, lc: lc, box: win ? 1 : 0, tier: t, tierIdx: tierIdx };
+  }
+  function startEventMatch(tierIdx, quick) {
+    var t = EVENT_TIERS[tierIdx];
+    if (!t) { toast('이벤트 정보를 찾을 수 없습니다.'); return; }
+    if (eventDday().over) { toast('우승 레전드 승부 이벤트 기간이 종료되었습니다. (' + EVENT_PERIOD_TEXT + ')'); return; }
+    var sim = simulateEventGame(tierIdx);
+    if (!sim) return;
+    var ctx = { mode: 'event', tier: tierIdx, label: t.name };
+    if (quick) {
+      finishMatchFlow(sim, ctx);
+      return;
+    }
+    pendingGame = { sim: sim, ctx: ctx };
+    var ml = byId('matchLoading');
+    byId('mlTitle').textContent = '우승 레전드 승부 · ' + t.name + ' (OVR ' + t.ovr + ')';
+    byId('mlMatch').textContent = sim.awayName + ' (' + t.champ + ') vs ' + sim.homeName;
+    ml.hidden = false; ml.classList.remove('is-hidden'); ml.setAttribute('aria-hidden', 'false');
+    setTimeout(function () {
+      ml.classList.add('is-hidden');
+      setTimeout(function () { ml.hidden = true; }, 460);
+      Live.open(sim, ctx);
+    }, 1200);
+  }
+  function showEventResultModal(sim, ctx, ev) {
+    var t = ev.tier;
+    var win = ev.win, draw = ev.draw;
+    var homeWL = winLoseCls(sim.hs, sim.as), awayWL = winLoseCls(sim.as, sim.hs);
+    var h = '<div class="result-hero"><div class="rh-label">🏆 우승 레전드 승부 · ' + esc(t.name) + ' (OVR ' + t.ovr + ')</div>'
+      + '<div class="rh-score"><span class="rh-' + homeWL + '">' + esc(teamShort(sim.homeId)) + ' ' + sim.hs + '</span><small>:</small><span class="rh-' + awayWL + '">' + sim.as + ' ' + esc(sim.awayName) + '</span></div>'
+      + '<div class="rh-teams">' + esc(sim.homeFull) + ' vs ' + esc(sim.awayFull) + ' · 상대 라인업 OVR ' + t.ovr + '</div></div>';
+    if (sim.mvp) {
+      h += '<div class="mvp-banner"><span class="mvp-ico">🏅</span><div>경기 MVP — <b>' + esc(sim.mvp.name) + '</b> (' + esc(sim.mvp.side) + ') · ' + esc(sim.mvp.line) + '</div></div>';
+    }
+    h += linescoreHtml(sim);
+    h += '<div class="notice ok">이벤트 보상: <b>레전드 코인 +' + fmtInt(ev.lc) + '</b>' + (ev.box ? ' · <b>랜덤박스 ×' + ev.box + '</b>' : '') + (win ? '' : ' <span class="dim">(위로 보상)</span>') + '</div>';
+    h += '<div class="hint">보유 레전드 코인 <b>' + fmtInt(save.res.lc) + '</b> · 보유 랜덤박스 <b>' + fmtInt(save.res.lbox) + '</b>개' + (save.res.lbox > 0 ? ' — 이벤트 페이지나 특별 상점에서 열 수 있습니다.' : '') + '</div>';
+    if (save.res.lbox > 0) h += '<div class="btn-row"><button type="button" class="btn btn-gold" data-act="lbox-open">🎁 랜덤박스 열기</button></div>';
+    h += '<details class="mt10"><summary style="cursor:pointer;font-weight:800;font-size:13px">📋 전체 박스스코어 보기</summary>' + boxHtml(sim) + '</details>';
+    h += '<div class="modal-foot"><button type="button" class="btn btn-primary" data-act="modal-close">확인</button></div>';
+    openModal({ title: (win ? '🎉 승리!' : draw ? '🤝 무승부' : '😢 패배') + ' — ' + t.champ + ' 격파 도전', body: h });
+    render();
+  }
+  // 랜덤박스 열기 — P · ₩ · 훈련/강화카드 · 돌파권 · 스카우트권 · 골든/올스타 배지 · 보너스 레전드 코인
+  function openRandomBox() {
+    if (!save) return { ok: false, msg: '저장된 게임이 없습니다.' };
+    if ((save.res.lbox || 0) < 1) return { ok: false, msg: '보유한 랜덤박스가 없습니다.' };
+    save.res.lbox -= 1;
+    var tier = 0;
+    if (save.lastEventTier != null && save.lastEventTier >= 0) tier = save.lastEventTier;
+    var roll = Math.random() * 100, acc = 0, key = 'pt';
+    for (var i = 0; i < LBOX_TABLE.length; i++) { acc += LBOX_TABLE[i].w; if (roll < acc) { key = LBOX_TABLE[i].key; break; } }
+    var prize = null;
+    if (key === 'pt') prize = { key: key, ico: '🔵', name: '포인트', reward: { pt: 5000 + 2500 * tier } };
+    else if (key === 'cash') prize = { key: key, ico: '💰', name: '자금', reward: { cash: 3000000 + 1000000 * tier } };
+    else if (key === 'tc') prize = { key: key, ico: '🎴', name: '훈련 카드', reward: { tc: 2 + Math.floor(tier / 2) } };
+    else if (key === 'hc') prize = { key: key, ico: '⚒', name: '강화 카드', reward: { hc: 2 + Math.floor(tier / 3) } };
+    else if (key === 'lb') prize = { key: key, ico: '🔓', name: '돌파권', reward: { lb: 1 } };
+    else if (key === 'tk') prize = { key: key, ico: '🎟', name: '스카우트권', reward: { tk: 1 } };
+    else if (key === 'gbadge') prize = { key: key, ico: '🥇', name: '골든 배지', reward: { gbadge: 1 } };
+    else if (key === 'abadge') prize = { key: key, ico: '⭐', name: '올스타 배지', reward: { abadge: 1 } };
+    else prize = { key: 'lc', ico: '🪙', name: '보너스 레전드 코인', reward: { lc: 20 + 15 * tier } };
+    applyReward(prize.reward);
+    saveGame();
+    return { ok: true, prize: prize, text: rewardText(prize.reward) };
+  }
+  function showRandomBoxModal(res) {
+    if (!res.ok) { toast(res.msg); return; }
+    var p = res.prize;
+    var html = '<div class="draw-flash lbox-flash"><div class="lbox-ico">🎁</div><div class="lbox-prize">' + p.ico + ' <b>' + esc(p.name) + '</b></div>'
+      + '<div class="notice ok" style="margin-top:10px">획득: <b>' + esc(res.text) + '</b></div>'
+      + '<div class="hint">남은 랜덤박스 <b>' + fmtInt(save.res.lbox) + '</b>개</div>'
+      + '<div class="modal-foot"><button type="button" class="btn btn-primary" data-act="modal-close">확인</button></div></div>';
+    updateModal('🎁 랜덤박스 열기!', html);
+    updateHeader(); render();
   }
 
   /* ------------------------------------------------------------------
@@ -1444,11 +1768,12 @@
 
   function pageTitleOf(name) {
     return ({
-      attend: '📅 출석체크', missions: '🏆 업적 · 가이드 미션', national: '🇰🇷 국가대표 소집', help: '❓ 도움말',
-      scout: '🎯 스카우트', league: '⚔️ 리그', event: '🎪 이벤트'
+      attend: '📅 출석체크', missions: '🏆 업적', national: '🎖 특별 소집', special: '🎖 특별 소집', help: '❓ 도움말',
+      scout: '🎯 스카우트', league: '⚔️ 리그', event: '🎪 이벤트', spshop: '🛒 특별 상점'
     }[name] || '');
   }
   function openPage(name) {
+    if (name === 'national') name = 'special';   // v1.2.3 — 국가대표 소집 페이지 → 특별 소집 허브로 통합
     ui.page = name;
     var root = byId('pageRoot');
     root.hidden = false;
@@ -1467,11 +1792,12 @@
     var body = byId('pageBody'); if (!body) return;
     if (ui.page === 'attend') body.innerHTML = pageAttendHtml();
     else if (ui.page === 'missions') body.innerHTML = pageMissionsHtml();
-    else if (ui.page === 'national') body.innerHTML = pageNationalHtml();
+    else if (ui.page === 'national' || ui.page === 'special') body.innerHTML = pageSpecialHtml();
     else if (ui.page === 'help') body.innerHTML = pageHelpHtml();
     else if (ui.page === 'scout') body.innerHTML = viewScout();
     else if (ui.page === 'league') body.innerHTML = viewLeague();
     else if (ui.page === 'event') body.innerHTML = pageEventHtml();
+    else if (ui.page === 'spshop') body.innerHTML = viewSpecialShop();
   }
 
   /* ------------------------------------------------------------------
@@ -1563,6 +1889,7 @@
     byId('hdHc').textContent = fmtInt(save.res.hc);
     byId('hdLt').textContent = fmtInt(save.res.lb);
     byId('hdTk').textContent = fmtInt(save.res.tk);
+    var lcEl = byId('hdLc'); if (lcEl) lcEl.textContent = fmtInt(save.res.lc || 0);
     var tabs = nav.querySelectorAll('.tab');
     for (var i = 0; i < tabs.length; i++) tabs[i].classList.toggle('on', tabs[i].getAttribute('data-tab') === ui.tab);
     document.documentElement.style.setProperty('--team-ink', teamColor(save.teamId));
@@ -1604,7 +1931,7 @@
     html += '<div class="hero"><div class="hero-ball">⚾</div><div class="hero-kicker">1982 ~ 2026 KBO 시즌 카드 감독 시뮬레이션</div>'
       + '<h1 class="hero-title">KBO경영 <span>더 레전드</span></h1>'
       + '<p class="hero-sub">감독이 되어 10개 구단 중 한 팀을 이끌고, 시즌별 카드로 선수단을 키워 월드챔피언십까지 오르세요!</p>'
-      + '<div class="hero-tags"><span>🃏 카드 6종</span><span>⚾ 1982~2026 시즌</span><span>🏟 탑다운 경기장 관전</span><span>🇰🇷 국가대표 소집</span><span>📚 도감</span></div></div>';
+      + '<div class="hero-tags"><span>🃏 카드 6종</span><span>⚾ 1982~2026 시즌</span><span>🏟 탑다운 경기장 관전</span><span>🎖 특별 소집</span><span>🏆 우승 레전드 승부</span><span>📚 도감</span></div></div>';
 
     // STEP 1
     html += '<div class="panel onboard-step"><div class="step-title"><span class="step-no">1</span> 감독 이름 & 구단 선택</div>'
@@ -1791,8 +2118,7 @@
     var myRow = null; st.forEach(function (s) { if (s.id === save.teamId) myRow = s; });
     var rankInfo = RANKS[lg.rank];
     var att = attendStatus();
-    var nm = nextMission();
-    var achReady = !!(nm && nm.done);
+    var achReady = achClaimableCount() > 0;
     var ace = homeShowcaseCard();
     var h = '<div class="home2" style="--tc:' + t.color + ';--tc2:' + t.color2 + '">';
     // 좌상단: 팀명 + 평균 OVR
@@ -1836,7 +2162,7 @@
       + '<button type="button" class="subtab' + (sub === 'patch' ? ' on' : '') + '" data-act="mgmt-sub" data-v="patch">📝 패치노트</button>'
       + '<button type="button" class="subtab' + (sub === 'settings' ? ' on' : '') + '" data-act="mgmt-sub" data-v="settings">⚙ 설정/도움말</button>'
       + '</div>';
-    h += '<button type="button" class="mgmt-nat" data-act="page" data-page="national"><span class="mn-ico">🇰🇷</span><div><b>국가대표 소집</b><small>기본 카드 → 국가대표 ★5 · 소집 가능 ' + nationalCandidateCount() + '명</small></div><span class="mn-arrow">→</span></button>';
+    h += '<button type="button" class="mgmt-nat" data-act="page" data-page="special"><span class="mn-ico">🎖</span><div><b>특별 소집</b><small>국가대표 · 골든글러브 · 올스타 소집 — 가능 ' + callCandidateNames('national').length + ' / ' + callCandidateNames('gg').length + ' / ' + callCandidateNames('allstar').length + '명</small></div><span class="mn-arrow">→</span></button>';
     if (sub === 'patch') h += pagePatchHtml();
     else if (sub === 'settings') h += pageSettingsHelpHtml();
     else h += viewDex(true);
@@ -1867,12 +2193,41 @@
 
   function pageEventHtml() {
     var att = attendStatus();
-    var nm = nextMission();
-    var h = '<div class="panel"><div class="sec-head"><h2>🎪 진행 중 이벤트</h2><span class="sec-sub">' + VERSION + '</span></div>';
+    var dd = eventDday();
+    var h = '';
+    // v1.2.3 — 이벤트 `우승 레전드 승부` (~ 2027.01.17)
+    h += '<div class="panel event-hero">'
+      + '<div class="ev-hero-top"><span class="ev-hero-ico">🏆</span><div class="ev-hero-main"><div class="ev-hero-title">우승 레전드 승부</div><div class="ev-hero-sub">실제 KBO 한국시리즈 우승팀·우승 시즌 라인업과의 10단계 승부!</div></div>'
+      + '<span class="ev-dday' + (dd.over ? ' over' : '') + '">' + esc(dd.text) + '</span></div>'
+      + '<div class="ev-period">이벤트 기간 <b>' + EVENT_PERIOD_TEXT + '</b>' + (dd.over ? ' · 기간 종료' : ' · ' + esc(dd.text)) + '</div>'
+      + '<div class="ev-res-row"><span class="ev-res">🪙 레전드 코인 <b>' + fmtInt(save.res.lc) + '</b></span><span class="ev-res">🎁 랜덤박스 <b>' + fmtInt(save.res.lbox) + '</b></span>'
+      + '<button type="button" class="btn btn-gold btn-sm" data-act="open-spshop">🛒 특별 상점</button></div>'
+      + (save.res.lbox > 0 ? '<div class="btn-row"><button type="button" class="btn btn-primary btn-block" data-act="lbox-open">🎁 랜덤박스 ' + fmtInt(save.res.lbox) + '개 열기</button></div>' : '')
+      + '<div class="hint">승리 시 <b>레전드 코인</b> + <b>랜덤박스 1개</b> · 패배·무승부 시 위로 <b>레전드 코인(약 30%)</b>을 받습니다. 관전은 탑다운 라이브 중계로!</div>'
+      + '</div>';
+    // 10단계 난이도 — OVR 40 → 130 (+10씩)
+    h += '<div class="panel"><div class="sec-head"><h2>⚔️ 난이도 10단계</h2><span class="sec-sub">OVR 40 → 130</span></div><div class="ev-tiers">';
+    EVENT_TIERS.forEach(function (t, i) {
+      var lineup = eventTierLineup(i);
+      h += '<div class="ev-tier">'
+        + '<div class="ev-tier-head"><span class="ev-tier-no">' + (i + 1) + '</span><div class="ev-tier-main"><div class="ev-tier-name">' + esc(t.name) + ' <span class="ev-tier-ovr">OVR ' + t.ovr + '</span></div>'
+        + '<div class="ev-tier-opp">vs ' + esc(t.champ) + ' <span class="dim">(' + t.year + ' 한국시리즈 우승)</span></div>'
+        + '<div class="ev-tier-rew">승리 🪙 ' + fmtInt(t.coinWin) + ' + 🎁 1 · 패배 🪙 ' + fmtInt(t.coinLose) + '</div></div></div>'
+        + '<div class="ev-tier-btns"><button type="button" class="btn btn-primary btn-sm" data-act="event-challenge" data-tier="' + i + '"' + (dd.over ? ' disabled' : '') + '>▶ 관전 도전</button>'
+        + '<button type="button" class="btn btn-outline btn-sm" data-act="event-quick" data-tier="' + i + '"' + (dd.over ? ' disabled' : '') + '>⏩ 빠른 시뮬</button></div>'
+        + '<details class="ev-lineup"><summary>상대 라인업 보기</summary>'
+        + '<div class="ev-lu">타자: ' + lineup.batters.map(function (b) { return esc(b.name) + '(' + b.pos + ' ' + b.ovr + ')'; }).join(' · ') + '</div>'
+        + '<div class="ev-lu">선발: ' + lineup.sp.map(function (p) { return esc(p.name) + '(' + p.ovr + ')'; }).join(' · ') + ' · 불펜: ' + lineup.rp.map(function (p) { return esc(p.name) + '(' + p.ovr + ')'; }).join(' · ') + '</div>'
+        + '</details></div>';
+    });
+    h += '</div></div>';
+
+    // 다른 이벤트 · 바로가기
+    h += '<div class="panel"><div class="sec-head"><h2>🎪 다른 이벤트 · 바로가기</h2><span class="sec-sub">' + VERSION + '</span></div>';
     h += '<div class="event-banner mb8" data-act="page" data-page="attend"><span class="eb-ico">📅</span><div class="eb-main"><div class="eb-title">7일 출석체크</div><div class="eb-sub">' + (att.can ? '오늘 출석 가능! Day ' + att.day + ' 보상 받기' : '오늘 출석 완료 · 연속 ' + att.streak + '일') + '</div></div><span>→</span></div>';
-    h += '<div class="event-banner mb8" data-act="page" data-page="national"><span class="eb-ico">🇰🇷</span><div class="eb-main"><div class="eb-title">국가대표 소집</div><div class="eb-sub">기본 카드 + P 20,000 + ₩1,000만 + 재료 2장 → 국가대표 ★5 · 가능 ' + nationalCandidateCount() + '명</div></div><span>→</span></div>';
-    h += '<div class="event-banner mb8" data-act="page" data-page="missions"><span class="eb-ico">🏆</span><div class="eb-main"><div class="eb-title">가이드 미션 · 업적</div><div class="eb-sub">' + (nm ? (nm.done ? '달성! 보상 받기 가능 (' + (nm.idx + 1) + '/8)' : '진행 중 ' + (nm.idx + 1) + '/8 — ' + esc(nm.m.name)) : '모든 미션 완료!') + '</div></div><span>→</span></div>';
-    h += '<div class="event-banner mb8" data-act="open-scout"><span class="eb-ico">🎯</span><div class="eb-main"><div class="eb-title">스카우트 10회 10% 할인</div><div class="eb-sub">라이브 · 시즌 무작위 · 임팩트 · 골든글러브 4종 스카우트</div></div><span>→</span></div>';
+    h += '<div class="event-banner mb8" data-act="page" data-page="special"><span class="eb-ico">🎖</span><div class="eb-main"><div class="eb-title">특별 소집 — 국가대표 · 골든글러브 · 올스타</div><div class="eb-sub">소집 가능: 🇰🇷 ' + callCandidateNames('national').length + '명 · 🥇 ' + callCandidateNames('gg').length + '명 · ⭐ ' + callCandidateNames('allstar').length + '명</div></div><span>→</span></div>';
+    h += '<div class="event-banner mb8" data-act="page" data-page="missions"><span class="eb-ico">🏆</span><div class="eb-main"><div class="eb-title">업적 — 경험 · 플레이 · 달성</div><div class="eb-sub">' + (achClaimableCount() > 0 ? '받을 수 있는 보상 ' + achClaimableCount() + '개!' : '진행 중 · 보상 받을 업적 없음') + '</div></div><span>→</span></div>';
+    h += '<div class="event-banner mb8" data-act="open-scout"><span class="eb-ico">🎯</span><div class="eb-main"><div class="eb-title">스카우트 10회 10% 할인</div><div class="eb-sub">라이브 · 시즌 무작위 · 임팩트 3종 스카우트</div></div><span>→</span></div>';
     h += '<div class="hint">이벤트는 상시 진행되며, 보상은 각 화면에서 받을 수 있습니다.</div></div>';
     h += '<div class="panel"><div class="sec-head"><h2>🆕 ' + VERSION + ' 업데이트</h2></div>';
     PATCH_NOTES[0].items.forEach(function (it) { h += '<div class="patch-item">• ' + it + '</div>'; });
@@ -2114,14 +2469,13 @@
   var SCOUT_CARDS = [
     { kind: 'live', ico: '⚾', name: '라이브 스카우트', desc: '1982~2026 전 시즌 라이브 · ★1~★5 확률 뽑기!', c1: '#3a86ff', c2: 'rgba(90,150,255,.35)' },
     { kind: 'season', ico: '🗓', name: '시즌 무작위', desc: '2026 제외 전 시즌 라이브 · ★1~★5 확률!', c1: '#16a085', c2: 'rgba(60,220,170,.3)' },
-    { kind: 'impact', ico: '⚡', name: '임팩트 스카우트', desc: '전 시즌 임팩트 ★4 · 798종 확정!', c1: '#b5480f', c2: 'rgba(255,150,60,.35)' },
-    { kind: 'gg', ico: '🏅', name: '골든글러브', desc: '1982~2026 골든글러브 ★5 · 353종!', c1: '#c8901a', c2: 'rgba(255,210,90,.35)' }
+    { kind: 'impact', ico: '⚡', name: '임팩트 스카우트', desc: '전 시즌 임팩트 ★4 · 798종 확정!', c1: '#b5480f', c2: 'rgba(255,150,60,.35)' }
   ];
 
   function viewScout() {
     var h = '<div class="page-sub" style="margin:2px 2px 8px">자금으로 카드를 뽑고, <b>10회 뽑기</b>는 10% 할인!</div>';
     h += '<div class="notice">💰 보유 자금 <b>' + fmtWon(save.res.cash) + '</b> · 🎟 스카우트권 <b>' + (save.res.tk || 0) + '</b>장 <span class="dim">(시즌 무작위 1회 무료)</span></div>';
-    h += '<div class="scout-grid scout-grid-4">';
+    h += '<div class="scout-grid scout-grid-3">';
     SCOUT_CARDS.forEach(function (s) {
       var pool = scoutPool(s.kind);
       var cost = SCOUT_COST[s.kind];
@@ -2139,9 +2493,8 @@
       + '<div class="hint">• <b>라이브</b>: 1982~2026 전 시즌 라이브 카드 ' + fmtInt(scoutPool('live').length) + '종 — <b>★1 40% · ★2 25% · ★3 18% · ★4 11% · ★5 6%</b> 확률로 성급을 먼저 뽑고, 그 성급의 카드 1장을 지급합니다.<br>'
       + '• <b>시즌 무작위</b>: 2026 제외 과거 시즌 라이브 카드 ' + fmtInt(scoutPool('season').length) + '종 · 같은 확률(★1 40% ~ ★5 6%)로 성급을 뽑고 그 성급 카드 1장!<br>'
       + '• <b>임팩트</b>: 전 시즌 임팩트 카드 ' + scoutPool('impact').length + '종 · ★4 확정!<br>'
-      + '• <b>골든글러브</b>: 1982~2026 골든글러브 ★5 · ' + scoutPool('gg').length + '종 확정!<br>'
       + '• <b>성급은 카드에 고정</b> — ★1 카드가 ★5로 승급하지 않습니다. ★1~★5는 각각 별도 카드이며, 더 높은 성급은 스카우트로 얻으세요!<br>'
-      + '• <b>국가대표</b> 카드는 스카우트가 아니라 <b>관리 → 국가대표 소집</b>(또는 상점·이벤트)으로만 획득합니다.<br>'
+      + '• <b>골든글러브 · 올스타 · 국가대표</b> 카드는 스카우트가 아니라 <b>관리 → 특별 소집</b>(국가대표 · 골든글러브 · 올스타 소집)으로만 획득합니다.<br>'
       + '• 중복 카드는 <b>강화 재료 · 한계 돌파 재료</b>로 유용합니다.</div></div>';
     return h;
   }
@@ -2404,11 +2757,17 @@
      23. 상점 / 출석 / 미션 / 국가대표 페이지
      ------------------------------------------------------------------ */
   function viewShop() {
+    var sub = (ui.shop && ui.shop.sub) || 'normal';
+    var h = '<div class="page-head"><h1>🛒 상점</h1><div class="page-sub">' + (sub === 'special' ? '레전드 코인으로 아이템 · 재료를 구매하세요 (카드 팩 없음!)' : '포인트 · 자금으로 아이템을 구매하세요') + '</div></div>';
+    h += '<div class="subtabs">'
+      + '<button type="button" class="subtab' + (sub === 'normal' ? ' on' : '') + '" data-act="shop-sub" data-v="normal">🛒 일반 상점</button>'
+      + '<button type="button" class="subtab' + (sub === 'special' ? ' on' : '') + '" data-act="shop-sub" data-v="special">🪙 특별 상점</button>'
+      + '</div>';
+    if (sub === 'special') return h + specialShopBody();
     var att = attendStatus();
-    var h = '<div class="page-head"><h1>🛒 상점</h1><div class="page-sub">포인트 · 자금으로 아이템을 구매하세요</div></div>';
     h += '<div class="event-banner mb8" data-act="page" data-page="attend"><span class="eb-ico">📅</span><div class="eb-main"><div class="eb-title">7일 출석체크</div><div class="eb-sub">' + (att.can ? '오늘 출석 가능! Day ' + att.day + ' 보상 받기' : '오늘 출석 완료 · 연속 ' + att.streak + '일') + '</div></div><span>→</span></div>';
-    h += '<div class="event-banner mb8" data-act="page" data-page="national"><span class="eb-ico">🇰🇷</span><div class="eb-main"><div class="eb-title">국가대표 소집</div><div class="eb-sub">기본 카드 + P 20,000 + ₩1,000만 + 재료 2장 → 국가대표 ★5</div></div><span>→</span></div>';
-    h += '<div class="event-banner mb8" data-act="page" data-page="missions"><span class="eb-ico">🎯</span><div class="eb-main"><div class="eb-title">가이드 미션</div><div class="eb-sub">초보 감독을 위한 8단계 보상</div></div><span>→</span></div>';
+    h += '<div class="event-banner mb8" data-act="page" data-page="special"><span class="eb-ico">🎖</span><div class="eb-main"><div class="eb-title">특별 소집 — 국가대표 · 골든글러브 · 올스타</div><div class="eb-sub">기본 카드 + 재화 + 재료 카드(+배지) → 국가대표 · 골든글러브 · 올스타 ★5</div></div><span>→</span></div>';
+    h += '<div class="event-banner mb8" data-act="page" data-page="missions"><span class="eb-ico">🏆</span><div class="eb-main"><div class="eb-title">업적 — 경험 · 플레이 · 달성</div><div class="eb-sub">' + (achClaimableCount() > 0 ? '받을 수 있는 보상 ' + achClaimableCount() + '개!' : '3탭 업적과 보상 확인하기') + '</div></div><span>→</span></div>';
 
     h += '<div class="panel"><div class="sec-head"><h2>🛒 아이템</h2><span class="sec-sub">P ' + fmtInt(save.res.pt) + ' · ' + fmtWon(save.res.cash) + '</span></div><div class="shop-list">';
     SHOP_ITEMS.forEach(function (it) {
@@ -2419,6 +2778,24 @@
     });
     h += '</div></div>';
     return h;
+  }
+
+  /* v1.2.3 — 특별 상점 (레전드 코인 상점): 아이템·재료만! 골든글러브/올스타 카드 팩 없음! */
+  function specialShopBody() {
+    var h = '<div class="notice sp-coin-bar">🪙 보유 레전드 코인 <b>' + fmtInt(save.res.lc) + '</b> · 🎁 랜덤박스 <b>' + fmtInt(save.res.lbox) + '</b> · 🥇 골든 배지 <b>' + fmtInt(save.res.gbadge) + '</b> · ⭐ 올스타 배지 <b>' + fmtInt(save.res.abadge) + '</b></div>';
+    h += '<div class="hint mb8">레전드 코인은 이벤트 <b>우승 레전드 승부</b> 승리로 모을 수 있습니다. <b>골든글러브 · 올스타 카드 팩은 판매하지 않습니다</b> — 카드는 <b>특별 소집</b>으로만 획득하세요!</div>';
+    h += '<div class="panel"><div class="sec-head"><h2>🪙 특별 상점</h2><span class="sec-sub">레전드 코인 전용</span></div><div class="shop-list">';
+    SP_SHOP_ITEMS.forEach(function (it) {
+      var can = (save.res.lc || 0) >= it.price.lc;
+      h += '<div class="shop-item special"><span class="si-ico">' + it.ico + '</span><div class="si-main"><div class="si-name">' + it.name + '</div><div class="si-desc">' + it.desc + '</div><div class="si-price">🪙 레전드 코인 ' + fmtInt(it.price.lc) + '</div></div>'
+        + '<button type="button" class="btn btn-gold btn-sm" data-act="spshop-buy" data-id="' + it.id + '"' + (can ? '' : ' disabled') + '>구매</button></div>';
+    });
+    h += '</div></div>';
+    if (save.res.lbox > 0) h += '<div class="btn-row"><button type="button" class="btn btn-primary btn-block" data-act="lbox-open">🎁 랜덤박스 ' + fmtInt(save.res.lbox) + '개 열기</button></div>';
+    return h;
+  }
+  function viewSpecialShop() {
+    return '<div class="page-head"><h1>🛒 특별 상점</h1><div class="page-sub">레전드 코인으로 아이템 · 재료를 구매하세요</div></div>' + specialShopBody();
   }
 
   function pageAttendHtml() {
@@ -2437,100 +2814,147 @@
       + '<div class="hint">하루 1회 출석 · 7일 완주 후 다음 날 Day1부터 다시 시작합니다.</div></div>';
     return h;
   }
+  /* v1.2.3 — 업적 3탭 (경험 · 플레이 · 달성) */
   function pageMissionsHtml() {
-    var h = '<div class="panel"><div class="sec-head"><h2>🏆 가이드 미션 · 업적</h2><span class="sec-sub">8단계</span></div><div class="mission-list">';
-    MISSIONS.forEach(function (m, i) {
-      var done = missionDone(m.id), claimed = !!save.missions.claimed[m.id];
-      h += '<div class="mission' + (done ? ' done' : '') + (claimed ? ' claimed' : '') + '"><span class="m-ico">' + m.ico + '</span><div class="m-main"><div class="m-name">' + (i + 1) + '. ' + m.name + '</div><div class="m-reward">보상: ' + rewardText(m.reward) + '</div></div>'
-        + (claimed ? '<span class="pill">완료</span>' : (done ? '<button type="button" class="btn btn-primary btn-sm" data-act="mission-claim" data-id="' + m.id + '">받기</button>' : '<span class="pill dim">진행 전</span>'))
+    var tab = (ui.ach && ui.ach.tab) || 'exp';
+    var claimedN = 0, total = ACH_DEFS.length;
+    for (var i = 0; i < ACH_DEFS.length; i++) if (achIsClaimed(ACH_DEFS[i])) claimedN++;
+    var h = '<div class="panel"><div class="sec-head"><h2>🏆 업적</h2><span class="sec-sub">' + esc(save.manager) + ' 감독 · 달성 ' + claimedN + ' / ' + total + '</span></div>'
+      + '<div class="hint">진짜 업적을 <b>경험 · 플레이 · 달성</b> 3탭으로 나눴습니다. 진행도 바를 채우고 <b>[받기]</b>로 보상을 받으세요. 받을 수 있는 보상 <b>' + achClaimableCount() + '</b>개!</div></div>';
+    h += '<div class="subtabs ach-tabs">';
+    ACH_TABS.forEach(function (t) {
+      var list = ACH_DEFS.filter(function (a) { return a.tab === t.id; });
+      var ready = list.filter(function (a) { return !achIsClaimed(a) && achDone(a); }).length;
+      h += '<button type="button" class="subtab' + (tab === t.id ? ' on' : '') + '" data-act="ach-tab" data-v="' + t.id + '">' + t.ico + ' ' + t.name + (ready ? ' <span class="ach-dot">' + ready + '</span>' : '') + '</button>';
+    });
+    h += '</div>';
+    var list = ACH_DEFS.filter(function (a) { return a.tab === tab; });
+    var tabInfo = ACH_TABS.filter(function (t) { return t.id === tab; })[0] || ACH_TABS[0];
+    h += '<div class="panel"><div class="sec-head"><h2>' + tabInfo.ico + ' ' + tabInfo.name + ' 업적</h2><span class="sec-sub">' + tabInfo.desc + ' · ' + list.length + '개</span></div><div class="mission-list">';
+    list.forEach(function (a) {
+      var curRaw = a.cur() || 0, cur = Math.min(a.target, curRaw);
+      var done = cur >= a.target, claimed = achIsClaimed(a);
+      var pct = clamp(cur / a.target * 100, 0, 100);
+      h += '<div class="mission ach-item' + (done ? ' done' : '') + (claimed ? ' claimed' : '') + '"><span class="m-ico">' + a.ico + '</span>'
+        + '<div class="m-main"><div class="m-name">' + esc(a.name) + '</div><div class="m-reward">보상: ' + rewardText(a.reward) + '</div>'
+        + '<div class="ach-prog-row"><div class="gauge ach-gauge"><span class="gauge-fill' + (done ? ' full' : '') + '" style="width:' + pct + '%"></span></div><span class="ach-prog">' + fmtInt(cur) + ' / ' + fmtInt(a.target) + '</span></div></div>'
+        + (claimed ? '<span class="pill">완료</span>' : (done ? '<button type="button" class="btn btn-primary btn-sm" data-act="ach-claim" data-id="' + a.id + '">받기</button>' : '<span class="pill dim">진행 중</span>'))
         + '</div>';
     });
     h += '</div></div>';
-    // 감독 업적
-    var s = save.stat || {};
-    var gotDex = Object.keys(save.dex || {}).filter(function (k) { return DATA.cardByUid[k]; }).length;
-    function achCell(lab, val) { return '<div class="ach-cell"><small>' + lab + '</small><b>' + val + '</b></div>'; }
-    h += '<div class="panel"><div class="sec-head"><h2>🏅 감독 업적</h2><span class="sec-sub">' + esc(save.manager) + ' 감독</span></div><div class="ach-grid">'
-      + achCell('총 경기', s.games || 0) + achCell('승리', s.wins || 0) + achCell('우승', s.champs || 0) + achCell('시즌', save.seasonNo || 1)
-      + achCell('스카우트', s.scouts || 0) + achCell('훈련', s.trains || 0) + achCell('강화', s.enhances || 0) + achCell('수집 카드', gotDex)
-      + '</div></div>';
     return h;
   }
 
-  function nationalCandidateCount() {
-    var names = {}; save.roster.forEach(function (c) { var s = srcOf(c); if (s && DATA.nationalByName[s.name]) names[s.name] = 1; });
-    return Object.keys(names).length;
-  }
-  function pageNationalHtml() {
-    var h = '<div class="panel"><div class="sec-head"><h2>🇰🇷 국가대표 소집</h2><span class="sec-sub">비용: P ' + fmtInt(NAT_COST.pt) + ' · ' + fmtWon(NAT_COST.cash) + ' · 재료 카드 ' + NAT_COST.mats + '장</span></div>'
-      + '<div class="hint">국가대표 이력이 있는 선수의 <b>기본 카드</b>를 소집해 <b>국가대표 ★5 카드</b>로 변신시킵니다! (기본 카드의 성장 정보는 초기화됩니다)<br>보유: P <b>' + fmtInt(save.res.pt) + '</b> · ' + fmtWon(save.res.cash) + ' · 재료 카드 <b>' + Math.max(0, save.roster.length - 1) + '</b>장</div></div>';
-
-    var byName = {};
-    save.roster.forEach(function (c) { var s = srcOf(c); if (s && DATA.nationalByName[s.name]) { if (!byName[s.name]) byName[s.name] = []; byName[s.name].push(c); } });
-    var names = Object.keys(byName).sort();
-    if (!names.length) return h + '<div class="empty">국가대표 후보 선수의 카드가 선수단에 없습니다.<br>2000 시드니·2008 베이징·2009 WBC·2015 프리미어12·2022 항저우·2024 프리미어12 대표 선수의 카드를 보유하면 소집할 수 있습니다.</div>';
-
+  /* v1.2.3 — 특별 소집 허브 (국가대표 · 골든글러브 · 올스타 3탭) */
+  function nationalCandidateCount() { return callCandidateNames('national').length; }
+  function pageSpecialHtml() {
+    var tab = (ui.call && ui.call.tab) || 'national';
+    if (CALL_KINDS.indexOf(tab) < 0) tab = 'national';
+    var h = '<div class="panel"><div class="sec-head"><h2>🎖 특별 소집</h2><span class="sec-sub">국가대표 · 골든글러브 · 올스타</span></div>'
+      + '<div class="hint">기본 카드 + 재화 + 재료 카드(+배지 아이템)로 <b>특별 카드 ★5</b>를 소집합니다. 소집하면 기본 카드가 대상 카드로 변신합니다. (기본 카드의 성장 정보는 초기화됩니다)</div></div>';
+    h += '<div class="subtabs call-tabs">';
+    CALL_KINDS.forEach(function (k) {
+      var inf = CALL_COST[k], n = callCandidateNames(k).length;
+      h += '<button type="button" class="subtab' + (tab === k ? ' on' : '') + '" data-act="call-tab" data-v="' + k + '">' + inf.ico + ' ' + inf.label + ' 소집 <small>' + n + '</small></button>';
+    });
+    h += '</div>';
+    var c = CALL_COST[tab];
+    var badgeTxt = c.badge ? (' · ' + c.badgeName + ' 보유 <b>' + fmtInt(save.res[c.badge] || 0) + '</b>개 (선택: 재료 카드 1장 면제)') : '';
+    h += '<div class="panel"><div class="sec-head"><h2>' + c.ico + ' ' + c.label + ' 소집</h2><span class="sec-sub">비용: P ' + fmtInt(c.pt) + ' · ' + fmtWon(c.cash) + ' · 재료 카드 ' + c.mats + '장' + (c.badge ? ' + 선택 ' + c.badgeName : '') + '</span></div>'
+      + '<div class="hint">보유: P <b>' + fmtInt(save.res.pt) + '</b> · ' + fmtWon(save.res.cash) + ' · 재료 카드 <b>' + Math.max(0, save.roster.length - 1) + '</b>장' + badgeTxt + '</div></div>';
+    var names = callCandidateNames(tab);
+    if (!names.length) {
+      var empties = {
+        national: '국가대표 이력이 있는 선수의 카드가 선수단에 없습니다.<br>2000 시드니·2008 베이징·2009 WBC·2015 프리미어12·2022 항저우·2024 프리미어12 대표 선수의 카드를 보유하면 소집할 수 있습니다.',
+        gg: '골든글러브 수상 이력이 있는 선수의 카드가 선수단에 없습니다.<br>골든글러브 수상 선수의 카드를 보유하면 소집할 수 있습니다.',
+        allstar: '올스타전 MVP 이력이 있는 선수의 카드가 선수단에 없습니다.<br>올스타 선수의 카드를 보유하면 소집할 수 있습니다.'
+      };
+      return h + '<div class="empty">' + empties[tab] + '</div>';
+    }
+    var map = callMapOf(tab);
     h += '<div class="panel"><div class="sec-head"><h2>소집 가능 선수</h2><span class="sec-sub">' + names.length + '명</span></div><div class="slot-list">';
     names.forEach(function (nm) {
-      var cards = byName[nm];
-      var nats = DATA.nationalByName[nm];
-      h += '<div class="shop-item"><span class="si-ico">🇰🇷</span><div class="si-main"><div class="si-name">' + esc(nm) + ' <small class="dim">(' + cards.length + '장 보유)</small></div><div class="si-desc">→ ' + nats.map(function (n) { return n.year + ' ' + esc(n.desc || '국가대표'); }).join(' / ') + '</div></div>'
-        + '<button type="button" class="btn btn-gold btn-sm" data-act="nat-open" data-name="' + esc(nm) + '">소집</button></div>';
+      var cards = save.roster.filter(function (c) { return srcOf(c).name === nm; });
+      var targets = map[nm];
+      h += '<div class="shop-item"><span class="si-ico">' + c.ico + '</span><div class="si-main"><div class="si-name">' + esc(nm) + ' <small class="dim">(' + cards.length + '장 보유)</small></div><div class="si-desc">→ ' + targets.map(function (n) { return n.year + ' ' + esc(n.desc || (c.label + ' 카드')); }).join(' / ') + '</div></div>'
+        + '<button type="button" class="btn btn-gold btn-sm" data-act="call-open" data-kind="' + tab + '" data-name="' + esc(nm) + '">소집</button></div>';
     });
     h += '</div></div>';
     return h;
   }
 
-  function openNationalModal(name) {
+  function openSpecialModal(kind, name) {
+    var map = callMapOf(kind);
     var cards = save.roster.filter(function (c) { return srcOf(c).name === name; });
-    var nats = DATA.nationalByName[name] || [];
-    if (!cards.length || !nats.length) { toast('소집 정보가 없습니다.'); return; }
-    var st = { baseUid: cards[0].uid, natUid: nats[0].uid, mats: [] };
-    window.__natSt = st;
-    window.__natFresh = true;
-    renderNationalModal();
+    var targets = map[name] || [];
+    if (!cards.length || !targets.length) { toast('소집 정보가 없습니다.'); return; }
+    window.__callSt = { kind: kind, baseUid: cards[0].uid, targetUid: targets[0].uid, mats: [], useBadge: false };
+    window.__callFresh = true;
+    renderSpecialModal();
   }
-  function renderNationalModal() {
-    var st = window.__natSt; if (!st) return;
-    var cards = save.roster.filter(function (c) { return srcOf(c).name === srcOf(findCard(st.baseUid)).name; });
-    var nats = DATA.nationalByName[srcOf(findCard(st.baseUid)).name] || [];
-    var body = '<div class="hint mb8">기본 카드 1장 + 재료 카드 ' + NAT_COST.mats + '장 + P ' + fmtInt(NAT_COST.pt) + ' + ' + fmtWon(NAT_COST.cash) + ' → 국가대표 ★5 카드 변신</div>';
+  function renderSpecialModal() {
+    var st = window.__callSt; if (!st) return;
+    var kind = st.kind, cost = CALL_COST[kind];
+    if (!cost) { closeModal(); return; }
+    var base = findCard(st.baseUid);
+    if (!base) { closeModal(); return; }
+    var name = srcOf(base).name;
+    var cards = save.roster.filter(function (c) { return srcOf(c).name === name; });
+    var targets = callMapOf(kind)[name] || [];
+    var badgeOn = !!(st.useBadge && cost.badge && (save.res[cost.badge] || 0) > 0);
+    var needMats = Math.max(0, cost.mats - (badgeOn ? 1 : 0));
+    var body = '<div class="hint mb8">기본 카드 1장 + 재료 카드 ' + needMats + '장 + P ' + fmtInt(cost.pt) + ' + ' + fmtWon(cost.cash) + (badgeOn ? ' + ' + cost.badgeName + ' 1개' : '') + ' → ' + cost.label + ' ★5 카드 변신</div>';
     body += '<div class="cd-body"><b>① 기본 카드</b><div class="card-grid" style="margin-top:6px">';
     cards.forEach(function (c) {
-      body += '<div style="position:relative">' + cardHtml(c, 'big').replace('data-act="card"', 'data-act="nat-base"') + '</div>';
+      var on = c.uid === st.baseUid;
+      body += '<div style="' + (on ? 'outline:2px solid var(--gold);outline-offset:2px;border-radius:13px' : '') + '">' + cardHtml(c, 'big').replace('data-act="card"', 'data-act="call-base"') + '</div>';
     });
-    body += '</div><div class="hint">선택: ' + esc(srcOf(findCard(st.baseUid)).year) + ' ' + esc(srcOf(findCard(st.baseUid)).name) + '</div></div>';
-    body += '<div class="cd-body"><b>② 국가대표 카드 선택</b><div class="card-grid" style="margin-top:6px">';
-    nats.forEach(function (n) {
-      body += '<div style="' + (st.natUid === n.uid ? 'outline:2px solid var(--gold);outline-offset:2px;border-radius:13px' : '') + '">' + dataCardHtml(n, false, '').replace('data-act="dexcard"', 'data-act="nat-target"') + '</div>';
+    body += '</div><div class="hint">선택: ' + esc(srcOf(base).year) + ' ' + esc(name) + '</div></div>';
+    body += '<div class="cd-body"><b>② ' + cost.label + ' 카드 선택</b><div class="card-grid" style="margin-top:6px">';
+    targets.forEach(function (n) {
+      body += '<div style="' + (st.targetUid === n.uid ? 'outline:2px solid var(--gold);outline-offset:2px;border-radius:13px' : '') + '">' + dataCardHtml(n, false, '').replace('data-act="dexcard"', 'data-act="call-target"') + '</div>';
     });
-    body += '</div><div class="hint">선택: ' + esc(DATA.cardByUid[st.natUid].year) + ' ' + esc(DATA.cardByUid[st.natUid].desc) + '</div></div>';
-    // materials
-    body += '<div class="cd-body"><b>③ 재료 카드 선택 (' + st.mats.length + ' / ' + NAT_COST.mats + ')</b><div class="card-grid" style="margin-top:6px">';
-    var pool = save.roster.filter(function (c) { return c.uid !== st.baseUid; }).sort(function (a, b) { return cardOvr(a) - cardOvr(b); }).slice(0, 30);
-    pool.forEach(function (c) {
-      var on = st.mats.indexOf(c.uid) >= 0;
-      body += '<div style="' + (on ? 'outline:2px solid var(--gold);outline-offset:2px;border-radius:13px;opacity:.85' : '') + '">' + cardHtml(c, 'mini').replace('data-act="card"', 'data-act="nat-mat"') + '</div>';
-    });
-    body += '</div><div class="hint">낮은 OVR 순 30장 표시 · 중복 카드나 불필요한 카드를 재료로!</div></div>';
-    body += '<div class="modal-foot"><button type="button" class="btn btn-gold" data-act="nat-confirm">🇰🇷 국가대표 소집하기</button></div>';
-    var natTitle = '🇰🇷 국가대표 소집 — ' + srcOf(findCard(st.baseUid)).name;
-    if (window.__natFresh) { window.__natFresh = false; openModal({ title: natTitle, body: body }); }
-    else updateModal(natTitle, body);
+    var tgt = DATA.cardByUid[st.targetUid] || targets[0];
+    body += '</div><div class="hint">선택: ' + esc(tgt.year) + ' ' + esc(tgt.desc || (cost.label + ' 카드')) + '</div></div>';
+    if (cost.badge) {
+      var haveB = save.res[cost.badge] || 0;
+      body += '<div class="cd-body"><b>선택 아이템 — ' + cost.badgeName + '</b><div class="btn-row">'
+        + '<button type="button" class="btn ' + (badgeOn ? 'btn-gold' : 'btn-outline') + '" data-act="call-badge"' + (haveB < 1 && !badgeOn ? ' disabled' : '') + '>' + (badgeOn ? '✓ ' + cost.badgeName + ' 사용 중 (재료 -1장)' : cost.badgeName + ' 사용 (보유 ' + haveB + '개 · 재료 -1장)') + '</button></div>'
+        + '<div class="hint">' + cost.badgeName + '는 특별 상점(레전드 코인)이나 랜덤박스에서 얻습니다.</div></div>';
+    }
+    body += '<div class="cd-body"><b>③ 재료 카드 선택 (' + Math.min(st.mats.length, needMats) + ' / ' + needMats + ')</b>';
+    if (needMats === 0) body += '<div class="notice ok mt6">' + (badgeOn ? cost.badgeName + ' 사용으로 재료 카드가 필요 없습니다!' : '재료 카드가 필요 없습니다.') + '</div>';
+    else {
+      body += '<div class="card-grid" style="margin-top:6px">';
+      var pool = save.roster.filter(function (c) { return c.uid !== st.baseUid; }).sort(function (a, b) { return cardOvr(a) - cardOvr(b); }).slice(0, 30);
+      pool.forEach(function (c) {
+        var on = st.mats.indexOf(c.uid) >= 0;
+        body += '<div style="' + (on ? 'outline:2px solid var(--gold);outline-offset:2px;border-radius:13px;opacity:.85' : '') + '">' + cardHtml(c, 'mini').replace('data-act="card"', 'data-act="call-mat"') + '</div>';
+      });
+      body += '</div><div class="hint">낮은 OVR 순 30장 표시 · 중복 카드나 불필요한 카드를 재료로!</div>';
+    }
+    body += '</div>';
+    body += '<div class="modal-foot"><button type="button" class="btn btn-gold" data-act="call-confirm">' + cost.ico + ' ' + cost.label + ' 소집하기</button></div>';
+    var title = cost.ico + ' ' + cost.label + ' 소집 — ' + name;
+    if (window.__callFresh) { window.__callFresh = false; openModal({ title: title, body: body }); }
+    else updateModal(title, body);
   }
 
   function pageHelpHtml() {
     return '<div class="panel"><div class="sec-head"><h2>❓ KBO경영 - 더 레전드 도움말</h2></div>'
       + '<div class="patch-item">• <b>카드 6종</b>: 라이브(<b>★1~★5 각각 별도 카드</b>, ×1.00 · 성급 고정 · 승급 없음) · 임팩트(★4, ×1.04) — <b>모든 시즌·모든 선수 798명</b>에게 라이브 5장 + 임팩트 1장씩! · 시그니처(★5, ×1.08) · 골든글러브(★5, ×1.05) · 올스타(★5, ×1.05 · 강화 완전 보호) · 국가대표(★5, ×1.07) — 특수 카드는 자격 선수만. <b>총 5,344장</b> (라이브 3,990 · 임팩트 798 · 시그니처 106 · 골든글러브 353 · 올스타 20 · 국가대표 77).</div>'
       + '<div class="patch-item">• <b>하단 탭 5개</b>: 선수관리 · 라인업 · 홈 · 상점 · 관리. <b>스카우트</b>와 <b>리그</b>는 홈의 버튼으로 여는 전용 페이지이며 ← 홈 버튼으로 돌아옵니다.</div>'
-      + '<div class="patch-item">• <b>관리</b>: 도감 · 패치노트 · 설정/도움말 · 국가대표 소집 바로가기.</div>'
-      + '<div class="patch-item">• <b>스카우트</b>: 라이브(전 시즌 3,990종 · ★1 40% · ★2 25% · ★3 18% · ★4 11% · ★5 6% 확률로 성급을 먼저 뽑고 그 성급 카드!) · 시즌 무작위(2026 제외 3,035종 · 같은 성급 확률) · 임팩트(798종 · ★4 확정) · 골든글러브(353종 · ★5) 4종. 10회 뽑기 10% 할인, 스카우트권은 시즌 무작위 1회 무료. 국가대표는 스카우트가 아니라 <b>국가대표 소집</b>으로만!</div>'
+      + '<div class="patch-item">• <b>관리</b>: 도감 · 패치노트 · 설정/도움말 · <b>특별 소집</b> 바로가기.</div>'
+      + '<div class="patch-item">• <b>스카우트</b>: 라이브(전 시즌 3,990종 · ★1 40% · ★2 25% · ★3 18% · ★4 11% · ★5 6% 확률로 성급을 먼저 뽑고 그 성급 카드!) · 시즌 무작위(2026 제외 3,035종 · 같은 성급 확률) · 임팩트(798종 · ★4 확정) <b>3종</b>. 10회 뽑기 10% 할인, 스카우트권은 시즌 무작위 1회 무료. 골든글러브·올스타·국가대표는 스카우트가 아니라 <b>특별 소집</b>으로만!</div>'
       + '<div class="patch-item">• <b>성장</b>: 훈련(훈련카드 + 포인트) → 강화(+1~+10, 강화카드) → 한계 돌파(같은 선수 카드 또는 돌파권). 성급은 카드에 고정 — <b>승급 없음</b>!</div>'
       + '<div class="patch-item">• <b>도감</b>: 종류 · 구단 · 연도 · <b>성급(전체 · ★1~★5)</b> 필터와 120장씩 더 보기 페이징. 라이브 카드는 정확한 단일 성급(예: ★3)으로 표시!</div>'
       + '<div class="patch-item">• <b>라인업</b>: 타자 9명(1~9번 · C/1B/2B/3B/SS/LF/CF/RF/DH) + 선발 5명 + 불펜·마무리 2명. 같은 구단(전신 포함) 카드 2장 이상 → <b>세트덱</b> 포인트 합산!</div>'
       + '<div class="patch-item">• <b>리그</b>: 루키 3리그 → 아마추어 → 세미프로 → 익스트림 → 프로 → 마스터 → 그랜드마스터 → 월드챔피언십 (24단계). 아마추어 이상은 4강·결승 포스트시즌.</div>'
       + '<div class="patch-item">• <b>경기 관전</b>: 경기 시작 → 스플래시 → 탑다운 야구장 생중계(관전 전용). KBO 중계 스타일 스코어보드 · 이닝 라인스코어 · B/S/O 표시등 · 주자 다이아몬드 · 투수/타자 매치업 · 구속 배지 · 임팩트 배너 · 최근 중계 3줄 로그. 1x/2x/4x 배속, 결과 바로보기 가능.</div>'
-      + '<div class="patch-item">• <b>국가대표 소집</b>: 국가대표 이력 선수의 기본 카드 + P 20,000 + ₩1,000만 + 재료 카드 2장 → 국가대표 ★5</div>'
+      + '<div class="patch-item">• <b>특별 소집 (3탭)</b>: 🇰🇷 국가대표(기본 카드 + P 20,000 + ₩1,000만 + 재료 2장) · 🥇 골든글러브(골든글러브 수상 선수의 기본 카드 + P 15,000 + ₩800만 + 재료 2장 + 선택 골든 배지) · ⭐ 올스타(올스타 선수의 기본 카드 + P 12,000 + ₩600만 + 재료 1장 + 선택 올스타 배지) → 각 ★5. 배지 아이템을 넣으면 재료 카드 1장을 면제합니다. <b>골든글러브·올스타 카드 팩은 없습니다.</b></div>'
+      + '<div class="patch-item">• <b>업적 (3탭)</b>: <b>경험</b>(첫 취임·첫 승리·첫 훈련·첫 강화·첫 스카우트·첫 임팩트 영입·첫 특별 소집·첫 우승 레전드 승부 도전 등) · <b>플레이</b>(누적 경기·승리·훈련·강화·스카우트·우승 레전드 승부 승리) · <b>달성</b>(도감 50/150/500/1,000장 · 리그 승격 · 리그 우승 1/3/5회 · 평균 OVR 60/70/80/90). 진행도 바 + [받기] 보상!</div>'
+      + '<div class="patch-item">• <b>이벤트 — 우승 레전드 승부 ' + EVENT_PERIOD_TEXT + '</b>: 10단계 난이도(매우쉬움 OVR 40 → 쉬움 50 → 보통 60 → 약간어려움 70 → 어려움 80 → 매우어려움 90 → 마스터3 100 → 마스터2 110 → 마스터1 120 → 월드마스터 130). 상대는 실제 KBO 한국시리즈 우승팀(2018 SK · 2019 두산 · 2020 NC · 2021 KT · 2022 SSG · 2023 LG · 2024 KIA · 2025 LG · 2016 두산 · 2017 KIA) 라인업. 승리 시 <b>레전드 코인</b> + <b>랜덤박스</b>, 패배 시 약 30% 위로 코인.</div>'
+      + '<div class="patch-item">• <b>특별 상점 (레전드 코인 상점)</b>: 상점 → <b>특별 상점</b> 서브탭 또는 이벤트 안에서 입장. 훈련 카드 묶음 · 강화 카드 묶음 · 돌파권 · 스카우트권 · 포인트 주머니 · 자금 가방 · 랜덤박스 · 골든 배지 · 올스타 배지를 레전드 코인으로 구매합니다.</div>'
       + '<div class="patch-item">• <b>저장</b>: 이 기기 브라우저(localStorage 키 <code>kbo_legend_save_v1</code>)에 자동 저장됩니다. 관리 → 설정/도움말에서 초기화할 수 있습니다.</div>'
       + '<div class="patch-item">• <b>데이터 출처</b>: KBO 공식 기록(koreabaseball.com) · 레전드 40 · 골든글러브 · 올스타전 MVP · 국가대표 명단. 시즌 사진은 KBO CDN 공식 선수 이미지.</div>'
       + '</div>';
@@ -2561,6 +2985,11 @@
   }
 
   function finishMatchFlow(sim, ctx) {
+    if (ctx && ctx.mode === 'event') {
+      var ev = recordEventResult(sim, ctx);
+      showEventResultModal(sim, ctx, ev);
+      return;
+    }
     if (ctx.mode === 'post') {
       commitPostseasonGame(sim, ctx);
       var lg = save.league;
@@ -2585,7 +3014,7 @@
     h += '<th>R</th><th>H</th><th>E</th></tr></thead><tbody>';
     ['away', 'home'].forEach(function (side) {
       var ls = sim.lines[side]; var bx = sim.box[side];
-      h += '<tr><td class="bname">' + esc(teamShort(side === 'away' ? sim.awayId : sim.homeId)) + '</td>';
+      h += '<tr><td class="bname">' + esc(side === 'away' ? (sim.awayName || teamShort(sim.awayId)) : (sim.homeName || teamShort(sim.homeId))) + '</td>';
       for (i = 0; i < inns; i++) h += '<td>' + (i < ls.length ? ls[i] : (side === 'home' && i >= ls.length ? 'X' : '')) + '</td>';
       h += '<td><b>' + (side === 'away' ? sim.as : sim.hs) + '</b></td><td>' + bx.hits + '</td><td>' + bx.errs + '</td></tr>';
     });
@@ -2597,14 +3026,15 @@
     var h = '';
     ['away', 'home'].forEach(function (side) {
       var bx = sim.box[side]; var id = side === 'away' ? sim.awayId : sim.homeId;
-      h += '<div class="box-sec-title">⚾ ' + esc(teamShort(id)) + ' 타자</div><table class="box-tbl"><thead><tr><th style="text-align:left">선수</th><th>포지션</th><th>AB</th><th>R</th><th>H</th><th>HR</th><th>RBI</th><th>BB</th><th>SO</th></tr></thead><tbody>';
+      var nm = side === 'away' ? (sim.awayName || teamShort(id)) : (sim.homeName || teamShort(id));
+      h += '<div class="box-sec-title">⚾ ' + esc(nm) + ' 타자</div><table class="box-tbl"><thead><tr><th style="text-align:left">선수</th><th>포지션</th><th>AB</th><th>R</th><th>H</th><th>HR</th><th>RBI</th><th>BB</th><th>SO</th></tr></thead><tbody>';
       bx.batters.forEach(function (b) {
         if (!b.ab && !b.bb) return;
         var isMvp = sim.mvp && sim.mvp.name === b.name && sim.mvp.side === bx.name;
         h += '<tr class="' + (isMvp ? 'mvp' : '') + '"><td class="bname">' + esc(b.name) + (isMvp ? ' ⭐' : '') + '</td><td>' + b.pos + '</td><td>' + b.ab + '</td><td>' + b.r + '</td><td>' + b.h + '</td><td>' + b.hr + '</td><td>' + b.rbi + '</td><td>' + b.bb + '</td><td>' + b.so + '</td></tr>';
       });
       h += '</tbody></table>';
-      h += '<div class="box-sec-title">🔥 ' + esc(teamShort(id)) + ' 투수</div><table class="box-tbl"><thead><tr><th style="text-align:left">선수</th><th>IP</th><th>H</th><th>R</th><th>ER</th><th>BB</th><th>SO</th></tr></thead><tbody>';
+      h += '<div class="box-sec-title">🔥 ' + esc(nm) + ' 투수</div><table class="box-tbl"><thead><tr><th style="text-align:left">선수</th><th>IP</th><th>H</th><th>R</th><th>ER</th><th>BB</th><th>SO</th></tr></thead><tbody>';
       bx.pitchers.forEach(function (p) {
         if (!p.ip) return;
         h += '<tr><td class="bname">' + esc(p.name) + '</td><td>' + ipStr(p.ip) + '</td><td>' + p.h + '</td><td>' + p.r + '</td><td>' + p.er + '</td><td>' + p.bb + '</td><td>' + p.so + '</td></tr>';
@@ -3364,6 +3794,11 @@
     if (act === 'open-event') { openPage('event'); return; }
     if (act === 'open-ach') { openPage('missions'); return; }
     if (act === 'open-attend') { openPage('attend'); return; }
+    if (act === 'open-spshop') {
+      // 이벤트 페이지에서 특별 상점으로 — 상점 탭의 특별 상점 서브탭으로 이동
+      if (ui.page) { ui.page = null; var prs = byId('pageRoot'); if (prs) { prs.hidden = true; prs.innerHTML = ''; } }
+      ui.tab = 'shop'; ui.shop.sub = 'special'; render(); return;
+    }
     if (act === 'mgmt-sub') { ui.mgmt.sub = t.getAttribute('data-v'); render(); return; }
     if (act === 'reset-save') {
       openModal({ title: '⚠️ 게임 데이터 초기화', body: '<div class="notice warn">저장된 선수단·리그·자원이 모두 삭제되고 처음부터 다시 시작합니다. <b>되돌릴 수 없습니다.</b></div><div class="modal-foot"><button type="button" class="btn btn-outline" data-act="modal-close">취소</button><button type="button" class="btn btn-danger" data-act="reset-confirm">초기화</button></div>' });
@@ -3377,6 +3812,10 @@
         + '<div class="res-cell"><small>강화카드</small><b>' + fmtInt(save.res.hc) + '장</b><span>강화 성공률 보정</span></div>'
         + '<div class="res-cell"><small>돌파권</small><b>' + fmtInt(save.res.lb) + '장</b><span>한계 돌파 재료</span></div>'
         + '<div class="res-cell"><small>스카우트권</small><b>' + fmtInt(save.res.tk) + '장</b><span>시즌 무작위 1회 무료</span></div>'
+        + '<div class="res-cell"><small>레전드 코인</small><b>' + fmtInt(save.res.lc) + '</b><span>특별 상점 · 우승 레전드 승부</span></div>'
+        + '<div class="res-cell"><small>랜덤박스</small><b>' + fmtInt(save.res.lbox) + '개</b><span>열면 랜덤 보상!</span></div>'
+        + '<div class="res-cell"><small>골든 배지</small><b>' + fmtInt(save.res.gbadge) + '개</b><span>골든글러브 소집 재료 (카드 1장 면제)</span></div>'
+        + '<div class="res-cell"><small>올스타 배지</small><b>' + fmtInt(save.res.abadge) + '개</b><span>올스타 소집 재료 (카드 1장 면제)</span></div>'
         + '</div><div class="modal-foot"><button type="button" class="btn btn-outline" data-act="modal-close">닫기</button></div>' }); return; }
 
     if (!save) return;   // 이하 로그인(온보딩 완료) 후 동작
@@ -3476,52 +3915,85 @@
     if (act === 'play-round') { playRoundInstant(); return; }
     if (act === 'new-season' || act === 'new-season-modal') { closeModal(); if (ui.page) { ui.page = null; var prx = byId('pageRoot'); if (prx) { prx.hidden = true; prx.innerHTML = ''; } } startNewSeason(); ui.tab = 'home'; render(); toast('🔄 새 시즌 시작! ' + RANKS[save.league.rank].name, 2400); return; }
 
-    // ---- 상점 / 출석 / 미션 / 국가대표 ----
+    // ---- 상점 / 출석 / 업적 / 특별 소집 / 이벤트 ----
+    if (act === 'shop-sub') { ui.shop.sub = t.getAttribute('data-v'); render(); return; }
     if (act === 'shop-buy') {
       var rb = buyShop(t.getAttribute('data-id'));
       if (!rb.ok) { toast(rb.msg || '구매 실패'); return; }
       toast('🛒 ' + rb.item.name + ' 구매 완료! (' + rewardText(rb.item.give) + ')'); updateHeader(); render(); return;
+    }
+    if (act === 'spshop-buy') {
+      var rsb = buySpecialShop(t.getAttribute('data-id'));
+      if (!rsb.ok) { toast(rsb.msg || '구매 실패'); return; }
+      toast('🪙 ' + rsb.item.name + ' 구매 완료! (' + rewardText(rsb.item.give) + ')', 2400); updateHeader(); render(); return;
+    }
+    if (act === 'lbox-open') {
+      var rl = openRandomBox();
+      if (!rl.ok) { toast(rl.msg); return; }
+      showRandomBoxModal(rl);
+      return;
     }
     if (act === 'attend') {
       var ra = doAttend();
       if (!ra.ok) { toast(ra.msg); return; }
       toast('📅 Day ' + ra.day + ' 출석 완료! 보상: ' + rewardText(ra.reward), 2400); updateHeader(); renderPage(); return;
     }
-    if (act === 'mission-claim') {
-      var rm = claimMission(t.getAttribute('data-id'));
-      if (!rm.ok) { toast('아직 조건을 달성하지 못했습니다.'); return; }
-      toast('🎯 미션 완료! 보상: ' + rewardText(rm.mission.reward), 2400); updateHeader(); renderPage(); return;
+    if (act === 'ach-tab') { ui.ach.tab = t.getAttribute('data-v'); renderPage(); return; }
+    if (act === 'ach-claim') {
+      var rma = claimAchievement(t.getAttribute('data-id'));
+      if (!rma.ok) { toast('아직 달성하지 못했거나 이미 받은 업적입니다.'); return; }
+      toast('🏆 업적 달성 보상! ' + rewardText(rma.ach.reward), 2400); updateHeader(); renderPage(); return;
     }
-    if (act === 'nat-open') { openNationalModal(t.getAttribute('data-name')); return; }
-    if (act === 'nat-base') {
-      var st0 = window.__natSt; var uid0 = t.getAttribute('data-uid'); if (st0 && uid0) { st0.baseUid = uid0; st0.mats = st0.mats.filter(function (x) { return x !== uid0; }); renderNationalModal(); }
+    // ---- 특별 소집 (국가대표 · 골든글러브 · 올스타) ----
+    if (act === 'call-tab') { ui.call.tab = t.getAttribute('data-v'); renderPage(); return; }
+    if (act === 'call-open') { openSpecialModal(t.getAttribute('data-kind'), t.getAttribute('data-name')); return; }
+    if (act === 'call-base') {
+      var cst0 = window.__callSt; var cuid0 = t.getAttribute('data-uid');
+      if (cst0 && cuid0) { cst0.baseUid = cuid0; cst0.mats = cst0.mats.filter(function (x) { return x !== cuid0; }); renderSpecialModal(); }
       return;
     }
-    if (act === 'nat-target') { var st1 = window.__natSt; if (st1) { st1.natUid = t.getAttribute('data-uid'); renderNationalModal(); } return; }
-    if (act === 'nat-mat') {
-      var st2 = window.__natSt; var um = t.getAttribute('data-uid');
-      if (st2) {
-        var ix = st2.mats.indexOf(um);
-        if (ix >= 0) st2.mats.splice(ix, 1);
-        else if (st2.mats.length < NAT_COST.mats) st2.mats.push(um);
-        else { toast('재료 카드는 ' + NAT_COST.mats + '장까지 선택할 수 있습니다.'); }
-        renderNationalModal();
+    if (act === 'call-target') { var cst1 = window.__callSt; if (cst1) { cst1.targetUid = t.getAttribute('data-uid'); renderSpecialModal(); } return; }
+    if (act === 'call-mat') {
+      var cst2 = window.__callSt; var cum = t.getAttribute('data-uid');
+      if (cst2) {
+        var ccost = CALL_COST[cst2.kind] || CALL_COST.national;
+        var cbadgeOn = !!(cst2.useBadge && ccost.badge && (save.res[ccost.badge] || 0) > 0);
+        var cNeed = Math.max(0, ccost.mats - (cbadgeOn ? 1 : 0));
+        var cix = cst2.mats.indexOf(cum);
+        if (cix >= 0) cst2.mats.splice(cix, 1);
+        else if (cst2.mats.length < cNeed) cst2.mats.push(cum);
+        else toast('재료 카드는 ' + cNeed + '장까지 선택할 수 있습니다.');
+        renderSpecialModal();
       }
       return;
     }
-    if (act === 'nat-confirm') {
-      var st3 = window.__natSt; if (!st3) return;
-      var rn = actNationalCall(st3.baseUid, st3.natUid, st3.mats);
+    if (act === 'call-badge') {
+      var cst3 = window.__callSt;
+      if (cst3) {
+        cst3.useBadge = !cst3.useBadge;
+        var ccost3 = CALL_COST[cst3.kind] || CALL_COST.national;
+        var need3 = Math.max(0, ccost3.mats - (cst3.useBadge && (save.res[ccost3.badge] || 0) > 0 ? 1 : 0));
+        if (cst3.mats.length > need3) cst3.mats = cst3.mats.slice(0, need3);
+        renderSpecialModal();
+      }
+      return;
+    }
+    if (act === 'call-confirm') {
+      var st3 = window.__callSt; if (!st3) return;
+      var rn = actSpecialCall(st3.kind, st3.baseUid, st3.targetUid, st3.mats, { useBadge: st3.useBadge });
       if (!rn.ok) { toast(rn.msg); return; }
       closeModal();
       updateHeader(); renderPage();
-      var nd = rn.src;
-      openModal({ title: '🇰🇷 국가대표 카드 탄생!', body: '<div class="draw-flash"><div class="df-card">' + cardHtml(rn.card, 'big') + '</div>'
-        + '<div class="notice ok" style="margin-top:10px"><b>' + esc(nd.year) + ' ' + esc(nd.name) + '</b> — ' + esc(nd.desc) + '</div>'
+      var nd = rn.src, nk = CALL_COST[rn.kind];
+      openModal({ title: nk.ico + ' ' + nk.label + ' 카드 탄생!', body: '<div class="draw-flash"><div class="df-card">' + cardHtml(rn.card, 'big') + '</div>'
+        + '<div class="notice ok" style="margin-top:10px"><b>' + esc(nd.year) + ' ' + esc(nd.name) + '</b> — ' + esc(nd.desc || nk.label + ' 카드') + (rn.badgeUsed ? ' · ' + nk.badgeName + ' 사용' : '') + '</div>'
         + '<div class="modal-foot"><button type="button" class="btn btn-primary" data-act="modal-close">확인</button></div></div>' });
-      toast('🇰🇷 ' + nd.name + ' 국가대표 소집 성공!', 2600);
+      toast(nk.ico + ' ' + nd.name + ' ' + nk.label + ' 소집 성공!', 2600);
       return;
     }
+    // ---- 이벤트 우승 레전드 승부 ----
+    if (act === 'event-challenge') { startEventMatch(Number(t.getAttribute('data-tier')), false); return; }
+    if (act === 'event-quick') { startEventMatch(Number(t.getAttribute('data-tier')), true); return; }
 
     // ---- 라이브 관전 조작 ----
     if (act === 'live-speed') { Live.setSpeed(Number(t.getAttribute('data-speed'))); return; }
@@ -3630,14 +4102,24 @@
     calc: cardCalc, sim: simulateGame, teamPower: teamPower, scout: doScout,
     nextMyGame: nextMyGame, commitRegularGame: commitRegularGame, commitPostseasonGame: commitPostseasonGame,
     startNewSeason: startNewSeason, playRoundInstant: playRoundInstant, autoLineup: autoLineup,
-    attend: doAttend, mission: claimMission, shop: buyShop, trainInsert: actTrainInsert, trainLevelUp: actTrainLevelUp,
-    enhance: actEnhance, limitBreak: actLimitBreak, nationalCall: actNationalCall,
+    attend: doAttend, shop: buyShop, specialShop: buySpecialShop, trainInsert: actTrainInsert, trainLevelUp: actTrainLevelUp,
+    enhance: actEnhance, limitBreak: actLimitBreak, nationalCall: actNationalCall, specialCall: actSpecialCall,
     ui: function () { return ui; }, render: render, setTab: setTab, openPage: openPage, renderPage: renderPage,
     openCardModal: openCardModal, openSlotPicker: openSlotPicker, showDexCard: showDexCard, live: Live,
     reset: function () { try { localStorage.removeItem(SAVE_KEY); } catch (e) {} location.reload(); },
     // v1.2.2 검증용
     nameLenCls: nameLenCls, winLoseCls: winLoseCls, photoImgHtml: photoImgHtml, showResultModal: showResultModal,
-    actionPhotos: function () { return ACTION_PHOTOS; }
+    actionPhotos: function () { return ACTION_PHOTOS; },
+    // v1.2.3 검증용
+    scoutKinds: function () { return SCOUT_KINDS; }, scoutCost: function () { return SCOUT_COST; }, scoutPool: scoutPool,
+    achDefs: function () { return ACH_DEFS; }, achTabs: function () { return ACH_TABS; }, achClaim: claimAchievement,
+    achClaimable: achClaimableCount, achDone: achDone, achIsClaimed: achIsClaimed,
+    callCost: function () { return CALL_COST; }, callKinds: function () { return CALL_KINDS; }, callCandidates: callCandidateNames,
+    openSpecialModal: openSpecialModal, renderSpecialModal: renderSpecialModal,
+    eventTiers: function () { return EVENT_TIERS; }, eventDday: eventDday, eventLineup: eventTierLineup,
+    eventSim: simulateEventGame, eventStart: startEventMatch, eventRecord: recordEventResult,
+    randomBox: openRandomBox, spShopItems: function () { return SP_SHOP_ITEMS; },
+    showEventResultModal: showEventResultModal, pageEventHtml: pageEventHtml, pageMissionsHtml: pageMissionsHtml, pageSpecialHtml: pageSpecialHtml
   };
 
 })(window);

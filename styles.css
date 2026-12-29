@@ -777,3 +777,62 @@ b { font-weight: 800; }
   .bn-text { font-size: 30px; }
   .bn-big .bn-text { font-size: 38px; }
 }
+
+/* ===== v1.2.3 — 특별 소집 · 업적 3탭 · 우승 레전드 승부 · 특별 상점 ===== */
+.res-ico.ico-lc { background: linear-gradient(135deg, #f59e0b, #fde68a); color: #3a2200; }
+
+.scout-grid.scout-grid-3 { grid-template-columns: repeat(3, 1fr); gap: 7px; }
+.scout-grid-3 .scout-card { min-height: 178px; padding-left: 10px; padding-right: 10px; }
+.scout-grid-3 .scout-card .sc-name { font-size: 12.5px; }
+.scout-grid-3 .scout-card .sc-desc { font-size: 10px; }
+.scout-grid-3 .scout-card .sc-price { font-size: 9.5px; }
+.scout-grid-3 .scout-card .sc-btns { flex-direction: column; gap: 4px; }
+.scout-grid-3 .scout-card .sc-btns .btn { width: 100%; padding: 6px 4px; font-size: 11.5px; }
+
+/* 업적 3탭 */
+.subtabs.ach-tabs .subtab, .subtabs.call-tabs .subtab { display: inline-flex; align-items: center; justify-content: center; gap: 4px; font-size: 12.5px; }
+.subtabs.call-tabs .subtab small { font-size: 10px; font-weight: 800; opacity: .75; }
+.ach-dot { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: #ff4d5a; color: #fff; font-size: 9.5px; font-weight: 900; }
+.ach-item { align-items: flex-start; }
+.ach-item .m-ico { margin-top: 1px; }
+.ach-prog-row { display: flex; align-items: center; gap: 7px; margin-top: 5px; }
+.ach-gauge { flex: 1; height: 7px; }
+.ach-prog { font-size: 10px; font-weight: 800; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ach-item.done .ach-prog { color: #9bf0c2; }
+
+/* 우승 레전드 승부 이벤트 */
+.event-hero { border-color: rgba(255, 184, 61, .45); background: linear-gradient(160deg, rgba(255, 184, 61, .16), rgba(255, 90, 100, .08) 55%, var(--panel)); }
+.ev-hero-top { display: flex; align-items: center; gap: 10px; }
+.ev-hero-ico { font-size: 30px; }
+.ev-hero-main { flex: 1; min-width: 0; }
+.ev-hero-title { font-size: 18px; font-weight: 900; letter-spacing: -.02em; }
+.ev-hero-sub { font-size: 11.5px; color: var(--muted); }
+.ev-dday { flex-shrink: 0; background: linear-gradient(180deg, #ffc35a, #f08a1c); color: #221302; border-radius: 999px; padding: 4px 10px; font-size: 12px; font-weight: 900; }
+.ev-dday.over { background: rgba(255, 255, 255, .12); color: var(--muted); }
+.ev-period { margin-top: 8px; font-size: 12px; color: var(--muted); }
+.ev-period b { color: var(--gold); }
+.ev-res-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.ev-res { background: rgba(255, 255, 255, .05); border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; font-size: 11.5px; color: var(--muted); }
+.ev-res b { color: var(--text); }
+.ev-tiers { display: flex; flex-direction: column; gap: 8px; }
+.ev-tier { background: rgba(255, 255, 255, .035); border: 1px solid var(--line); border-radius: 13px; padding: 9px 10px; }
+.ev-tier-head { display: flex; align-items: flex-start; gap: 8px; }
+.ev-tier-no { flex-shrink: 0; width: 24px; height: 24px; border-radius: 8px; background: linear-gradient(180deg, #ffc35a, #f08a1c); color: #221302; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 900; }
+.ev-tier-main { flex: 1; min-width: 0; }
+.ev-tier-name { font-size: 13.5px; font-weight: 900; }
+.ev-tier-ovr { display: inline-block; margin-left: 4px; padding: 1px 6px; border-radius: 999px; background: rgba(255, 90, 100, .18); border: 1px solid rgba(255, 90, 100, .45); color: #ffb3ba; font-size: 10.5px; font-weight: 900; }
+.ev-tier-opp { font-size: 11.5px; color: var(--muted); margin-top: 1px; }
+.ev-tier-rew { font-size: 10.5px; color: var(--gold); margin-top: 2px; font-weight: 700; }
+.ev-tier-btns { display: flex; gap: 6px; margin-top: 7px; }
+.ev-tier-btns .btn { flex: 1; }
+.ev-lineup { margin-top: 6px; font-size: 10.5px; color: var(--muted); }
+.ev-lineup summary { cursor: pointer; font-weight: 800; color: var(--muted); }
+.ev-lu { margin-top: 4px; line-height: 1.5; }
+
+/* 특별 상점 */
+.sp-coin-bar b { color: var(--gold); }
+.shop-item.special { border-color: rgba(255, 184, 61, .32); background: linear-gradient(135deg, rgba(255, 184, 61, .08), rgba(255, 255, 255, .02)); }
+.lbox-flash { text-align: center; }
+.lbox-ico { font-size: 56px; line-height: 1.1; animation: lboxPop .5s cubic-bezier(.18, 1.4, .35, 1); }
+@keyframes lboxPop { 0% { transform: scale(.4) rotate(-12deg); opacity: .2; } 70% { transform: scale(1.15) rotate(4deg); } 100% { transform: scale(1) rotate(0); } }
+.lbox-prize { font-size: 17px; font-weight: 900; margin-top: 4px; }
