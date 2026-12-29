@@ -1,5 +1,5 @@
 /* =====================================================================
-   KBO경영 - 더 레전드 — v1.3.0
+   KBO경영 - 더 레전드 — v1.3.1
    1982~2026 시즌별 카드 감독 시뮬레이션 (vanilla JS, no build step)
    데이터: data/teams.json, data/players.json
    저장: localStorage 'kbo_legend_save_v1'
@@ -10,7 +10,7 @@
   /* ------------------------------------------------------------------
      1. 상수 / 확률표 / 비용표
      ------------------------------------------------------------------ */
-  var VERSION = 'v1.3.0';
+  var VERSION = 'v1.3.1';
   var SAVE_KEY = 'kbo_legend_save_v1';
 
   var STAR_COEF = [0.70, 0.78, 0.86, 0.93, 1.00];        // ★1~★5 능력치 계수
@@ -95,6 +95,14 @@
     allstar:  { label: '올스타',   ico: '⭐', pt: 12000, cash: 6000000,  mats: 1, badge: 'abadge', badgeName: '올스타 배지' }
   };
   var CALL_KINDS = ['national', 'gg', 'allstar'];
+
+  // v1.3.1 — 쿠폰 코드 (대소문자·앞뒤 공백 무시 · 저장당 1회 · save.coupons 에 사용 기록)
+  var COUPONS = {
+    '2026legend': {
+      code: '2026Legend', name: '2026 레전드 쿠폰',
+      reward: { pt: 20260, cash: 20260000, tk: 2, lb: 1, tc: 3, hc: 3 }
+    }
+  };
 
   // v1.2.3 — 이벤트 `우승 레전드 승부` (~ 2027.01.17) · 10단계 난이도 (OVR 40 → 130, +10씩)
   var EVENT_END_ISO = '2027-01-17T23:59:59+09:00';
@@ -256,6 +264,16 @@
 
   // 패치노트
   var PATCH_NOTES = [
+    {
+      version: 'v1.3.1', date: '2026-12-29', title: '홈 쿠폰 코드 입력 · 첫 쿠폰 2026Legend!',
+      items: [
+        '🎟 <b>홈 화면 쿠폰 버튼 (신규)</b> — 홈 아래 <b>스카우트</b> 버튼 오른쪽에 작고 깔끔한 <b>🎟 쿠폰</b> 버튼을 추가했습니다. 누르면 쿠폰 코드 입력창이 열립니다.',
+        '🎁 <b>첫 쿠폰 코드 — 2026Legend</b> (저장당 1회) — 등록하면 <b>P 20,260 · ₩2,026만 · 스카우트권 2장 · 돌파권 1장 · 훈련카드 3장 · 강화카드 3장</b>을 즉시 지급합니다!',
+        '🔤 <b>대소문자·앞뒤 공백 무시</b> — <code>2026legend</code> · <code>2026Legend</code> · <code> 2026LEGEND </code> 모두 같은 쿠폰으로 인식합니다.',
+        '💬 <b>명확한 안내</b> — 없는 코드는 오류, 이미 사용한 쿠폰은 사용 완료 안내를 보여 주고, 등록 성공 시 보상 팝업이 뜹니다. 사용한 쿠폰은 모달 아래 목록에 남습니다.',
+        '🔁 <b>기존 저장 자동 호환</b> — v1.3.0 저장에도 쿠폰 사용 기록(<code>save.coupons</code>)이 빈 목록으로 자동 추가되어 그대로 이어서 플레이합니다.'
+      ]
+    },
     {
       version: 'v1.3.0', date: '2026-12-29', title: '선수관리 5칸 성장 허브 · 훈련 돌파 · 특훈 각성!',
       items: [
@@ -549,6 +567,7 @@
       attend: { last: '', streak: 0, day: 0 },
       missions: { claimed: {} },
       ach: { claimed: {} },
+      coupons: {},
       eventWins: 0,
       stat: defaultStat(),
       seasonNo: 1
@@ -625,6 +644,8 @@
       // v1.2.3 — 업적(3탭) · 이벤트 승리 · 새 통계 필드 마이그레이션
       if (!s.ach || typeof s.ach !== 'object') s.ach = { claimed: {} };
       if (!s.ach.claimed || typeof s.ach.claimed !== 'object') s.ach.claimed = {};
+      // v1.3.1 — 쿠폰 사용 기록 기본값 (기존 저장은 빈 목록으로 시작 · 카드/자원 손실 없음)
+      if (!s.coupons || typeof s.coupons !== 'object' || Object.prototype.toString.call(s.coupons) !== '[object Object]') s.coupons = {};
       if (typeof s.eventWins !== 'number' || isNaN(s.eventWins)) s.eventWins = 0;
       if (!s.stat || typeof s.stat !== 'object') s.stat = defaultStat();
       var dStat = defaultStat();
@@ -1274,6 +1295,102 @@
     if (rw.gbadge) parts.push('골든 배지 ×' + rw.gbadge);
     if (rw.abadge) parts.push('올스타 배지 ×' + rw.abadge);
     return parts.join(' · ');
+  }
+
+  /* ------------------------------------------------------------------
+     7-B. 쿠폰 코드 (v1.3.1)
+     ------------------------------------------------------------------ */
+  function couponKey(code) { return String(code == null ? '' : code).trim().toLowerCase(); }
+
+  function redeemCoupon(code) {
+    if (!save) return { ok: false, reason: 'nosave', msg: '저장된 게임이 없습니다.' };
+    var key = couponKey(code);
+    if (!key) return { ok: false, reason: 'empty', msg: '쿠폰 코드를 입력하세요.' };
+    var cp = COUPONS[key];
+    if (!cp) return { ok: false, reason: 'invalid', msg: '존재하지 않는 쿠폰 코드입니다. 코드를 다시 확인해 주세요.' };
+    if (!save.coupons || typeof save.coupons !== 'object' || Object.prototype.toString.call(save.coupons) !== '[object Object]') save.coupons = {};
+    if (save.coupons[key]) return { ok: false, reason: 'used', msg: '이미 사용한 쿠폰입니다. 쿠폰은 저장당 1회만 사용할 수 있습니다.', coupon: cp };
+    save.coupons[key] = { code: cp.code, at: Date.now() };
+    applyReward(cp.reward);
+    saveGame();
+    return { ok: true, coupon: cp, reward: cp.reward };
+  }
+
+  function couponRewardItems(rw) {
+    var out = [];
+    if (rw.pt) out.push({ ico: 'P', name: '포인트', val: 'P ' + fmtInt(rw.pt) });
+    if (rw.cash) out.push({ ico: '₩', name: '자금', val: fmtWon(rw.cash) });
+    if (rw.tk) out.push({ ico: '🎟', name: '스카우트권', val: rw.tk + '장' });
+    if (rw.lb) out.push({ ico: '🔓', name: '돌파권', val: rw.lb + '장' });
+    if (rw.tc) out.push({ ico: '🎴', name: '훈련카드', val: rw.tc + '장' });
+    if (rw.hc) out.push({ ico: '⚒', name: '강화카드', val: rw.hc + '장' });
+    if (rw.lc) out.push({ ico: '🪙', name: '레전드 코인', val: fmtInt(rw.lc) + '개' });
+    if (rw.lbox) out.push({ ico: '🎁', name: '랜덤박스', val: rw.lbox + '개' });
+    if (rw.gbadge) out.push({ ico: '🥇', name: '골든 배지', val: rw.gbadge + '개' });
+    if (rw.abadge) out.push({ ico: '⭐', name: '올스타 배지', val: rw.abadge + '개' });
+    return out;
+  }
+
+  function couponModalHtml(msg, kind, value) {
+    var h = '<div class="coupon-box">'
+      + '<div class="coupon-lead">🎟 <b>쿠폰 코드</b>를 입력하면 보상을 바로 지급합니다. <span class="dim">영문 대소문자·앞뒤 공백은 구분하지 않습니다.</span></div>'
+      + '<div class="coupon-row">'
+      + '<input id="couponCode" class="text-input coupon-input" type="text" maxlength="32" placeholder="예: 2026Legend" autocomplete="off" autocapitalize="off" spellcheck="false" value="' + esc(value || '') + '">'
+      + '<button type="button" class="btn btn-primary coupon-submit" data-act="coupon-redeem">등록</button>'
+      + '</div>'
+      + (msg ? '<div class="coupon-feedback show ' + (kind || 'err') + '" id="couponFeedback">' + msg + '</div>' : '<div class="coupon-feedback" id="couponFeedback"></div>');
+    var keys = [];
+    if (save && save.coupons && typeof save.coupons === 'object') {
+      Object.keys(save.coupons).forEach(function (k) { if (COUPONS[k] && save.coupons[k]) keys.push(k); });
+    }
+    h += '<div class="coupon-used"><h3>사용한 쿠폰 ' + keys.length + ' / ' + Object.keys(COUPONS).length + '</h3>';
+    if (keys.length) {
+      keys.forEach(function (k) {
+        var cp = COUPONS[k];
+        h += '<div class="coupon-used-item"><span class="cu-ico">🎟</span><span class="cu-code">' + esc(cp.code) + '</span><span class="cu-name">' + esc(cp.name) + '</span><span class="cu-tag">사용 완료</span></div>';
+      });
+    } else {
+      h += '<div class="coupon-empty">아직 사용한 쿠폰이 없습니다.</div>';
+    }
+    h += '</div></div>';
+    return h;
+  }
+
+  function openCouponModal(msg, kind, value) {
+    openModal({ title: '🎟 쿠폰 코드 입력', body: couponModalHtml(msg, kind, value) });
+    var inp = byId('couponCode'); if (inp && inp.focus) { try { inp.focus(); } catch (e) {} }
+  }
+
+  function showCouponRewardModal(cp) {
+    var items = couponRewardItems(cp.reward);
+    var h = '<div class="coupon-win">'
+      + '<div class="coupon-win-top"><span class="coupon-win-ico">🎟</span><div><div class="coupon-win-code">' + esc(cp.code) + '</div><div class="coupon-win-name">' + esc(cp.name) + '</div></div></div>'
+      + '<div class="coupon-win-msg">쿠폰이 등록되었습니다. 아래 보상이 즉시 지급되었습니다!</div>'
+      + '<div class="coupon-reward">';
+    items.forEach(function (it) {
+      h += '<div class="cr-item"><span class="cr-ico">' + it.ico + '</span><b>' + esc(it.val) + '</b><small>' + esc(it.name) + '</small></div>';
+    });
+    h += '</div><div class="coupon-win-sum">' + esc(rewardText(cp.reward)) + '</div>'
+      + '<div class="coupon-win-note">이 쿠폰은 다시 사용할 수 없습니다.</div>'
+      + '</div><div class="modal-foot"><button type="button" class="btn btn-primary" data-act="modal-close">확인</button></div>';
+    updateModal('🎉 쿠폰 등록 완료!', h);
+  }
+
+  function submitCoupon() {
+    var inp = byId('couponCode');
+    var raw = inp && typeof inp.value === 'string' ? inp.value : '';
+    var r = redeemCoupon(raw);
+    if (r.ok) {
+      updateHeader(); render();
+      showCouponRewardModal(r.coupon);
+      toast('🎟 쿠폰 등록 완료! ' + rewardText(r.reward), 2800);
+      return r;
+    }
+    var cls = r.reason === 'used' ? 'warn' : 'err';
+    updateModal('🎟 쿠폰 코드 입력', couponModalHtml(r.msg, cls, raw));
+    var inp2 = byId('couponCode'); if (inp2 && inp2.focus) { try { inp2.focus(); } catch (e) {} }
+    toast(r.msg, 2200);
+    return r;
   }
 
   function commitRegularGame(sim) {
@@ -2278,9 +2395,12 @@
       + (ace ? '<div class="h2-hero-label">팀 에이스</div><div class="h2-ace">' + cardHtml(ace, 'big') + '</div>' : '')
       + '<div class="h2-hero-rec">' + (myRow ? myRow.w + '승 ' + myRow.l + '패' + (myRow.d ? ' ' + myRow.d + '무' : '') + ' · ' : '') + esc(save.manager) + ' 감독</div>'
       + '</div>';
-    // 하단: 스카우트 + 플레이
+    // 하단: 스카우트 + 쿠폰(같은 줄 · 작게) + 플레이
     h += '<div class="h2-bottom">'
+      + '<div class="h2-btm-row">'
       + '<button type="button" class="h2-scoutbtn" data-act="open-scout"><span class="h2-scout-ico">🎯</span><span>스카우트</span></button>'
+      + '<button type="button" class="h2-couponbtn" data-act="open-coupon" aria-label="쿠폰 코드 입력"><span class="h2-coupon-ico">🎟</span><span>쿠폰</span></button>'
+      + '</div>'
       + '<button type="button" class="h2-playbtn" data-act="open-league"><span class="h2-play-main">플레이</span><span class="h2-play-sub">' + esc(nextMatchLabel(lg)) + '</span></button>'
       + '</div>';
     h += '</div>';
@@ -4156,6 +4276,8 @@
     if (act === 'page-back') { closePage(); return; }
     if (act === 'page') { openPage(t.getAttribute('data-page')); return; }
     if (act === 'open-scout') { openPage('scout'); return; }
+    if (act === 'open-coupon') { openCouponModal(); return; }
+    if (act === 'coupon-redeem') { submitCoupon(); return; }
     if (act === 'open-league') { ui.league.sub = 'play'; openPage('league'); return; }
     if (act === 'open-event') { openPage('event'); return; }
     if (act === 'open-ach') { openPage('missions'); return; }
@@ -4434,6 +4556,13 @@
     if (ev.target && ev.target.id === 'dexYearSel') { ui.dex.year = ev.target.value; ui.dex.limit = 120; render(); }
   });
 
+  // v1.3.1 — 쿠폰 코드 입력란에서 Enter 로 바로 등록
+  document.addEventListener('keydown', function (ev) {
+    if (!ev || ev.key !== 'Enter' || !ev.target || ev.target.id !== 'couponCode') return;
+    if (ev.preventDefault) ev.preventDefault();
+    submitCoupon();
+  });
+
   function playRoundInstant() {
     var lg = save.league;
     if (!lg || lg.finished || lg.round >= lg.total || lg.postseason) { toast('진행할 라운드가 없습니다.'); return; }
@@ -4548,7 +4677,11 @@
     eventTiers: function () { return EVENT_TIERS; }, eventDday: eventDday, eventLineup: eventTierLineup,
     eventSim: simulateEventGame, eventStart: startEventMatch, eventRecord: recordEventResult,
     randomBox: openRandomBox, spShopItems: function () { return SP_SHOP_ITEMS; },
-    showEventResultModal: showEventResultModal, pageEventHtml: pageEventHtml, pageMissionsHtml: pageMissionsHtml, pageSpecialHtml: pageSpecialHtml
+    showEventResultModal: showEventResultModal, pageEventHtml: pageEventHtml, pageMissionsHtml: pageMissionsHtml, pageSpecialHtml: pageSpecialHtml,
+    // v1.3.1 검증용
+    coupons: function () { return COUPONS; }, couponKey: couponKey, redeemCoupon: redeemCoupon,
+    openCouponModal: openCouponModal, couponModalHtml: couponModalHtml, submitCoupon: submitCoupon,
+    showCouponRewardModal: showCouponRewardModal, couponRewardItems: couponRewardItems
   };
 
 })(window);
