@@ -1965,7 +1965,7 @@
   ];
 
   function viewScout() {
-    var h = '<div class="page-head"><h1>🎯 스카우트</h1><div class="page-sub">자금으로 카드를 뽑고, <b>10회 뽑기</b>는 10% 할인!</div></div>';
+    var h = '<div class="page-sub" style="margin:2px 2px 8px">자금으로 카드를 뽑고, <b>10회 뽑기</b>는 10% 할인!</div>';
     h += '<div class="notice">💰 보유 자금 <b>' + fmtWon(save.res.cash) + '</b> · 🎟 스카우트권 <b>' + (save.res.tk || 0) + '</b>장 <span class="dim">(시즌 무작위 1회 무료)</span></div>';
     h += '<div class="scout-grid scout-grid-4">';
     SCOUT_CARDS.forEach(function (s) {
@@ -2016,7 +2016,7 @@
      ------------------------------------------------------------------ */
   function viewLeague() {
     var sub = ui.league.sub;
-    var h = '<div class="page-head"><h1>⚔️ 리그</h1><div class="page-sub">' + RANKS[save.league.rank].name + ' · ' + save.seasonNo + '번째 시즌 · 정규리그 ' + save.league.total + '경기</div></div>';
+    var h = '<div class="page-sub" style="margin:2px 2px 8px">' + RANKS[save.league.rank].name + ' · ' + save.seasonNo + '번째 시즌 · 정규리그 ' + save.league.total + '경기</div>';
     h += '<div class="subtabs">'
       + subTab('stand', '💠 팀순위') + subTab('record', '📊 기록') + subTab('sched', '📅 일정') + subTab('play', '🏟 경기 진행')
       + '</div>';
