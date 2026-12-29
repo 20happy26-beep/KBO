@@ -1,5 +1,5 @@
 /* =====================================================================
-   KBO경영 - 더 레전드 — v1.3.1
+   KBO경영 - 더 레전드 — v1.4.0
    1982~2026 시즌별 카드 감독 시뮬레이션 (vanilla JS, no build step)
    데이터: data/teams.json, data/players.json
    저장: localStorage 'kbo_legend_save_v1'
@@ -10,7 +10,7 @@
   /* ------------------------------------------------------------------
      1. 상수 / 확률표 / 비용표
      ------------------------------------------------------------------ */
-  var VERSION = 'v1.3.1';
+  var VERSION = 'v1.4.0';
   var SAVE_KEY = 'kbo_legend_save_v1';
 
   var STAR_COEF = [0.70, 0.78, 0.86, 0.93, 1.00];        // ★1~★5 능력치 계수
@@ -78,9 +78,28 @@
     enh:        { label: '강화',    ico: '⚒',  sub: '강화 수치 상승',   desc: '강화카드로 성공률을 높이고 +1 → +' + (ENH_MAX_BASE + LB_MAX) + ' 까지 강화' },
     trainBreak: { label: '훈련 돌파', ico: '📈', sub: '최대 훈련 확장',   desc: '최대 훈련 레벨 +' + TRAIN_BREAK_STEP + ' — 최대 ' + TRAIN_BREAK_MAX + '회 (' + (TRAIN_BREAK_STEP * TRAIN_BREAK_MAX) + ' LV 확장)' },
     limit:      { label: '한계 돌파', ico: '🔓', sub: '최대 강화 확장',   desc: '최대 강화 +1 · 최대 훈련 +2 — 최대 ' + LB_MAX + '회 (+' + (ENH_MAX_BASE + LB_MAX) + ' 강화)' },
+    pot:        { label: '잠재력',  ico: '💎', sub: '5종 · 25단계',     desc: 'A~E 5종 잠재력 — 각각 E → SR+ 25단계! 단계마다 능력치 보너스가 오르고, 높은 단계일수록 높은 등급의 잠재력 배지가 필요합니다' },
     special:    { label: '특훈',    ico: '🌟', sub: '특수 능력치 각성', desc: '특훈 Lv.0 → 5 — 레벨당 모든 능력치 +' + SPECIAL_STAT_GAIN + ' (최대 +' + (SPECIAL_STAT_GAIN * SPECIAL_MAX) + ')' }
   };
-  var GROW_MODE_ORDER = ['train', 'trainBreak', 'enh', 'limit', 'special'];
+  var GROW_MODE_ORDER = ['train', 'trainBreak', 'enh', 'limit', 'pot', 'special'];
+
+  // v1.4.0 — 잠재력 25단계 × 5종(A~E) × 배지 4등급(하급/중급/상급/최상급)
+  var POT_TIERS = ['E', 'D-', 'D', 'D+', 'C-', 'C', 'C+', 'B-', 'B', 'B+', 'A-', 'A', 'A+', 'R-', 'R', 'R+', 'S-', 'S', 'S+', 'SS-', 'SS', 'SS+', 'SR-', 'SR', 'SR+'];
+  var POT_MAX = POT_TIERS.length - 1;       // 24 — 기본 0(E) → 최고 24(SR+)
+  var POT_GRADE_NAMES = ['하급', '중급', '상급', '최상급'];
+  var POT_GRADE_ICO = ['🔹', '🔶', '💠', '💎'];
+  // 5종 잠재력 — 요일(월=1 … 일=0, 토·일 전체 오픈), 타자/투수 라벨, 능력치 매핑
+  var POT_DEFS = [
+    { key: 'A', bat: '풀스윙',    pit: '장타 억제', dow: [1, 6, 0], days: '월 · 토 · 일', batStat: 'pwr', pitStat: 'mov' },
+    { key: 'B', bat: '번트',      pit: '땅볼 유도', dow: [2, 6, 0], days: '화 · 토 · 일', batStat: 'spd', pitStat: 'brk' },
+    { key: 'C', bat: '클러치',    pit: '삼진 유도', dow: [3, 6, 0], days: '수 · 토 · 일', batStat: 'clu', pitStat: 'vel' },
+    { key: 'D', bat: '체크 스윙', pit: '위기 탈출', dow: [4, 6, 0], days: '목 · 토 · 일', batStat: 'eye', pitStat: 'mnt' },
+    { key: 'E', bat: '컨택',      pit: '제구',      dow: [5, 6, 0], days: '금 · 토 · 일', batStat: 'con', pitStat: 'ctl' }
+  ];
+  var POT_KEYS = ['A', 'B', 'C', 'D', 'E'];
+  // 잠재력 배지 던전 — 12단계: 1/5/9 하급 · 2/6/10 중급 · 3/7/11 상급 · 4/8/12 최상급
+  var POT_DUNGEON_STAGES = 12;
+  var POT_PT_STEP = 500;                    // 잠재력 강화 포인트 = 500 × (다음 단계 + 1) — 작은 P 비용
 
   // 스카우트 가격 (원) — v1.2.3: 스카우트는 라이브 · 시즌 무작위 · 임팩트 3종만 (골든글러브 삭제!)
   var SCOUT_COST = { live: 8000000, season: 8000000, impact: 12000000 };
@@ -264,6 +283,19 @@
 
   // 패치노트
   var PATCH_NOTES = [
+    {
+      version: 'v1.4.0', date: '2026-12-29', title: '잠재력 25단계 · 잠재력 배지 던전 · 플레이 모드 선택 · 쿠폰 힌트 제거!',
+      items: [
+        '🎟 <b>쿠폰 모달 스포일러 제거</b> — 입력칸 안내문을 <b>“쿠폰 코드 입력”</b>으로 바꿔 쿠폰 힌트를 없앴고, <b>사용한 쿠폰 개수(0 / 1)</b> 표시도 삭제했습니다. 쿠폰 코드 자체와 보상은 그대로 동작합니다.',
+        '💎 <b>선수관리 잠재력 (신규)</b> — 선수관리 성장 허브 맨 아래 왼쪽에 <b>잠재력</b> 칸이 추가되었습니다(오른쪽 <b>특훈</b> 큰 칸 유지). 누르면 보유 선수 선택 → 그 선수의 <b>잠재력 강화 화면</b>이 열립니다.',
+        '🔮 <b>잠재력 5종 · 25단계</b> — <b>A 풀스윙/장타 억제(월) · B 번트/땅볼 유도(화) · C 클러치/삼진 유도(수) · D 체크 스윙/위기 탈출(목) · E 컨택/제구(금)</b>. 각 잠재력은 <b>E → D- → D → D+ → C- → C → C+ → B- → B → B+ → A- → A → A+ → R- → R → R+ → S- → S → S+ → SS- → SS → SS+ → SR- → SR → SR+</b> 25단계!',
+        '💠 <b>배지 4등급 · 단계별 비용</b> — <b>하급 · 중급 · 상급 · 최상급</b> 배지와 포인트로 강화합니다. E→C 구간은 하급(1→5개), C+→A 구간은 중급(1→6개), A+→S 구간은 상급(1→6개), S+→SR+ 구간은 최상급(2·3·4·5·6·8개). 잠재력은 카드의 해당 능력치에 <b>실제 보너스</b>를 더해 OVR까지 올려 줍니다!',
+        '🏟 <b>홈 플레이 버튼 → 플레이 모드 선택</b> — 빨간 <b>플레이</b> 버튼을 누르면 <b>⚾ 리그 경기</b> 와 <b>💎 잠재력 배지</b> 중 무엇을 할지 고르는 모달이 뜹니다. 리그 경기는 기존과 똑같이 동작합니다.',
+        '💎 <b>잠재력 배지 던전 (신규)</b> — 요일별로 <b>월 A · 화 B · 수 C · 목 D · 금 E</b>, <b>토·일은 5종 전체 오픈!</b> 잠재력마다 <b>12단계 난이도</b>(AI OVR 45 → 115)가 있고, <b>1·5·9단계 하급 / 2·6·10단계 중급 / 3·7·11단계 상급 / 4·8·12단계 최상급</b> 배지를 승리 시 획득합니다(패배 시 0개). 탑다운 라이브 중계 또는 <b>⏩ 빠른 시뮬</b>로 도전!',
+        '⚡ <b>카드 상세 모달 잠재력 바로가기</b> — 능력치 탭의 빠른 성장 버튼에 <b>💎 잠재력</b>이 함께 추가되었습니다. 잠재력은 카드마다 <code>pot: [0,0,0,0,0]</code>(A~E)로 저장되며 OVR·팀 전력에도 반영됩니다.',
+        '🔁 <b>기존 저장 자동 호환</b> — v1.3.1 저장의 모든 카드에 잠재력 <code>[0,0,0,0,0]</code>을, 재화에 잠재력 배지 인벤토리(A~E × 하급~최상급)를 자동으로 채워 잃는 카드·재화 없이 이어서 플레이합니다.'
+      ]
+    },
     {
       version: 'v1.3.1', date: '2026-12-29', title: '홈 쿠폰 코드 입력 · 첫 쿠폰 2026Legend!',
       items: [
@@ -551,9 +583,29 @@
      4. 저장
      ------------------------------------------------------------------ */
   var save = null;
-  var ui = { tab: 'home', roster: { role: 'all', type: 'all', team: 'all', view: 'hub', mode: null, sort: 'ovr', uid: null }, league: { sub: 'stand', myOnly: false }, dex: { type: 'all', team: 'all', year: 'all', star: 'all', limit: 120 }, mgmt: { sub: 'dex' }, shop: { sub: 'normal' }, call: { tab: 'national' }, ach: { tab: 'exp' }, modal: null, page: null, ob: { step: 1, manager: '', teamId: null, rep: null } };
+  var ui = { tab: 'home', roster: { role: 'all', type: 'all', team: 'all', view: 'hub', mode: null, sort: 'ovr', uid: null }, league: { sub: 'stand', myOnly: false }, dex: { type: 'all', team: 'all', year: 'all', star: 'all', limit: 120 }, mgmt: { sub: 'dex' }, shop: { sub: 'normal' }, call: { tab: 'national' }, ach: { tab: 'exp' }, potDungeon: { type: null }, modal: null, page: null, ob: { step: 1, manager: '', teamId: null, rep: null } };
 
-  function defaultRes() { return { pt: 20000, cash: 40000000, tc: 6, hc: 4, lb: 2, tk: 1, lc: 0, lbox: 0, gbadge: 0, abadge: 0 }; }
+  function defaultPotBadges() { return { A: [0, 0, 0, 0], B: [0, 0, 0, 0], C: [0, 0, 0, 0], D: [0, 0, 0, 0], E: [0, 0, 0, 0] }; }
+  function normalizePotBadges(pb) {
+    var out = defaultPotBadges();
+    if (pb && typeof pb === 'object') {
+      POT_KEYS.forEach(function (k) {
+        var arr = pb[k];
+        if (arr && typeof arr.length === 'number') {
+          for (var i = 0; i < 4; i++) out[k][i] = Math.max(0, Math.floor(Number(arr[i]) || 0));
+        }
+      });
+    }
+    return out;
+  }
+  function normalizePotArr(pot) {
+    var out = [0, 0, 0, 0, 0];
+    if (pot && typeof pot.length === 'number') {
+      for (var i = 0; i < 5; i++) out[i] = clamp(Math.floor(Number(pot[i]) || 0), 0, POT_MAX);
+    }
+    return out;
+  }
+  function defaultRes() { return { pt: 20000, cash: 40000000, tc: 6, hc: 4, lb: 2, tk: 1, lc: 0, lbox: 0, gbadge: 0, abadge: 0, potBadges: defaultPotBadges() }; }
   function defaultStat() { return { games: 0, wins: 0, losses: 0, draws: 0, trains: 0, enhances: 0, autoLineup: 0, scouts: 0, national: 0, champs: 0, ggcall: 0, ascall: 0, impact: 0, attends: 0, eventPlays: 0, maxRank: 0 }; }
 
   function newSave(manager, teamId, repUid) {
@@ -621,14 +673,18 @@
       s.dex = dex1;
       s.res = s.res || defaultRes();
       var dRes = defaultRes();
-      Object.keys(dRes).forEach(function (k) { if (typeof s.res[k] !== 'number' || isNaN(s.res[k])) s.res[k] = dRes[k]; });
+      Object.keys(dRes).forEach(function (k) { if (k === 'potBadges') return; if (typeof s.res[k] !== 'number' || isNaN(s.res[k])) s.res[k] = dRes[k]; });
+      // v1.4.0 — 잠재력 배지 인벤토리(A~E × 하급~최상급) 기본값·정규화 (기존 저장은 모두 0으로 시작)
+      s.res.potBadges = normalizePotBadges(s.res.potBadges);
       s.roster = (s.roster || []).filter(function (c) { return c && DATA.cardByUid[c.card]; });
       // v1.2.1 — 모든 카드 성급은 데이터 카드의 고정 성급으로 맞춘다
       // v1.3.0 — 훈련 돌파(trainCapBonus 0~5) · 특훈(spTrainLv 0~5) 기본값 마이그레이션
+      // v1.4.0 — 잠재력 pot: [0,0,0,0,0] (A~E, 기본 E=0) 기본값 마이그레이션
       s.roster.forEach(function (c) {
         c.star = DATA.cardByUid[c.card].star; s.dex[c.card] = true;
         c.trainCapBonus = (typeof c.trainCapBonus === 'number' && !isNaN(c.trainCapBonus)) ? clamp(Math.floor(c.trainCapBonus), 0, TRAIN_BREAK_MAX) : 0;
         c.spTrainLv = (typeof c.spTrainLv === 'number' && !isNaN(c.spTrainLv)) ? clamp(Math.floor(c.spTrainLv), 0, SPECIAL_MAX) : 0;
+        c.pot = normalizePotArr(c.pot);
       });
       s.lineup = s.lineup || { batters: [null, null, null, null, null, null, null, null, null], sp: [null, null, null, null, null], rp: [null, null] };
       if (!s.lineup.batters || s.lineup.batters.length !== 9) s.lineup.batters = [null, null, null, null, null, null, null, null, null];
@@ -669,7 +725,7 @@
     var d = DATA.cardByUid[cardUid];
     if (!d || !save) return null;
     // v1.2.1 — 모든 카드 성급 고정 (라이브도 카드별 ★1~★5 별도 카드 · 승급 없음)
-    var card = { uid: 'c' + (save.nextUid++), card: cardUid, star: d.star, lv: 0, exp: 0, enh: 0, enhAlloc: [], trainAlloc: [], limitLv: 0, trainCapBonus: 0, spTrainLv: 0, failStreak: 0 };
+    var card = { uid: 'c' + (save.nextUid++), card: cardUid, star: d.star, lv: 0, exp: 0, enh: 0, enhAlloc: [], trainAlloc: [], limitLv: 0, trainCapBonus: 0, spTrainLv: 0, pot: [0, 0, 0, 0, 0], failStreak: 0 };
     save.roster.push(card);
     save.dex[cardUid] = true;
     return card;
@@ -707,17 +763,47 @@
     // v1.3.0 — 특훈: 레벨당 모든 능력치 +SPECIAL_STAT_GAIN
     var spLv = clamp(Math.floor(c.spTrainLv || 0), 0, SPECIAL_MAX);
     if (spLv > 0) { for (i = 0; i < keys.length; i++) { k = keys[i]; final[k] = r1(final[k] + SPECIAL_STAT_GAIN * spLv); } }
+    // v1.4.0 — 잠재력: A~E 각각의 단계가 해당 능력치에 보너스 (2단계마다 +1 — 최고 SR+에서 +12)
+    var potArr = normalizePotArr(c.pot);
+    for (i = 0; i < POT_DEFS.length; i++) {
+      var pT = potArr[i];
+      if (pT > 0) {
+        var pd = POT_DEFS[i];
+        var pKey = src.role === 'P' ? pd.pitStat : pd.batStat;
+        if (final[pKey] != null) final[pKey] = r1(final[pKey] + potTierBonus(pT));
+      }
+    }
     for (i = 0; i < keys.length; i++) { k = keys[i]; ovrSum += final[k] * w[k]; }
     var capBonus = clamp(Math.floor(c.trainCapBonus || 0), 0, TRAIN_BREAK_MAX);
     var maxTrain = STAR_MAX_TRAIN[star - 1] + 2 * (c.limitLv || 0) + TRAIN_BREAK_STEP * capBonus;
     var maxEnh = ENH_MAX_BASE + (c.limitLv || 0);
     return {
       src: src, type: type, spec: spec, star: star, base: base, final: final, ovr: Math.round(ovrSum),
-      maxTrain: maxTrain, maxEnh: maxEnh, trainCapBonus: capBonus, spTrainLv: spLv,
+      maxTrain: maxTrain, maxEnh: maxEnh, trainCapBonus: capBonus, spTrainLv: spLv, pot: potArr,
       trainReq: TRAIN_REQ_BASE + 90 * c.lv,
       atMaxTrain: (c.lv || 0) >= maxTrain, atMaxEnh: (c.enh || 0) >= maxEnh,
       protect: spec.protect
     };
+  }
+
+  // v1.4.0 — 잠재력 단계 보너스: tier 1~2 → +1, 3~4 → +2 … 23~24 → +12
+  function potTierBonus(tier) { return Math.floor((clamp(Math.floor(tier || 0), 0, POT_MAX) + 1) / 2); }
+
+  // v1.4.0 — 잠재력 강화 비용. 다음 단계(target = tier+1, 1~24) 기준:
+  //   target 1~5   (E→C)    : 하급   [1,2,3,4,5]
+  //   target 6~11  (C+→A)   : 중급   [1,2,3,4,5,6]
+  //   target 12~17 (A+→S)   : 상급   [1,2,3,4,5,6]
+  //   target 18~24 (S+→SR+) : 최상급 [2,3,4,5,6,8,8]
+  var POT_COST_TABLE = [[1, 2, 3, 4, 5], [1, 2, 3, 4, 5, 6], [1, 2, 3, 4, 5, 6], [2, 3, 4, 5, 6, 8, 8]];
+  function potUpgradeCost(tier) {
+    var cur = clamp(Math.floor(tier || 0), 0, POT_MAX);
+    var target = Math.min(POT_MAX, cur + 1);
+    var grade, idxInGroup;
+    if (target <= 5) { grade = 0; idxInGroup = target - 1; }
+    else if (target <= 11) { grade = 1; idxInGroup = target - 6; }
+    else if (target <= 17) { grade = 2; idxInGroup = target - 12; }
+    else { grade = 3; idxInGroup = Math.min(target - 18, 6); }
+    return { target: target, grade: grade, gradeName: POT_GRADE_NAMES[grade], badges: POT_COST_TABLE[grade][idxInGroup], pt: POT_PT_STEP * (target + 1) };
   }
 
   function cardOvr(c) { var k = cardCalc(c); return k ? k.ovr : 0; }
@@ -725,7 +811,7 @@
     // 가짜 계산용 (미리보기) — v1.2.1 성급 고정
     var d = DATA.cardByUid[dataUid];
     if (!d) return null;
-    return { uid: '_', card: dataUid, star: d.star, lv: 0, exp: 0, enh: 0, enhAlloc: [], trainAlloc: [], limitLv: 0, trainCapBonus: 0, spTrainLv: 0, failStreak: 0, role: d.role };
+    return { uid: '_', card: dataUid, star: d.star, lv: 0, exp: 0, enh: 0, enhAlloc: [], trainAlloc: [], limitLv: 0, trainCapBonus: 0, spTrainLv: 0, pot: [0, 0, 0, 0, 0], failStreak: 0, role: d.role };
   }
 
   /* ------------------------------------------------------------------
@@ -1335,24 +1421,25 @@
     var h = '<div class="coupon-box">'
       + '<div class="coupon-lead">🎟 <b>쿠폰 코드</b>를 입력하면 보상을 바로 지급합니다. <span class="dim">영문 대소문자·앞뒤 공백은 구분하지 않습니다.</span></div>'
       + '<div class="coupon-row">'
-      + '<input id="couponCode" class="text-input coupon-input" type="text" maxlength="32" placeholder="예: 2026Legend" autocomplete="off" autocapitalize="off" spellcheck="false" value="' + esc(value || '') + '">'
+      + '<input id="couponCode" class="text-input coupon-input" type="text" maxlength="32" placeholder="쿠폰 코드 입력" autocomplete="off" autocapitalize="off" spellcheck="false" value="' + esc(value || '') + '">'
       + '<button type="button" class="btn btn-primary coupon-submit" data-act="coupon-redeem">등록</button>'
       + '</div>'
       + (msg ? '<div class="coupon-feedback show ' + (kind || 'err') + '" id="couponFeedback">' + msg + '</div>' : '<div class="coupon-feedback" id="couponFeedback"></div>');
+    // v1.4.0 — 쿠폰 개수(예: 0 / 1) 등 전체 쿠폰 수를 드러내는 표시는 넣지 않는다.
+    // 사용한 쿠폰 목록만 조용히 보여 준다 (사용 전에는 아무것도 표시하지 않음).
     var keys = [];
     if (save && save.coupons && typeof save.coupons === 'object') {
       Object.keys(save.coupons).forEach(function (k) { if (COUPONS[k] && save.coupons[k]) keys.push(k); });
     }
-    h += '<div class="coupon-used"><h3>사용한 쿠폰 ' + keys.length + ' / ' + Object.keys(COUPONS).length + '</h3>';
     if (keys.length) {
+      h += '<div class="coupon-used"><h3>사용한 쿠폰</h3>';
       keys.forEach(function (k) {
         var cp = COUPONS[k];
         h += '<div class="coupon-used-item"><span class="cu-ico">🎟</span><span class="cu-code">' + esc(cp.code) + '</span><span class="cu-name">' + esc(cp.name) + '</span><span class="cu-tag">사용 완료</span></div>';
       });
-    } else {
-      h += '<div class="coupon-empty">아직 사용한 쿠폰이 없습니다.</div>';
+      h += '</div>';
     }
-    h += '</div></div>';
+    h += '</div>';
     return h;
   }
 
@@ -1725,6 +1812,223 @@
     return { ok: true, spTrainLv: c.spTrainLv, cost: cost, used: used, ovrBefore: before.ovr, ovrAfter: after.ovr, gain: SPECIAL_STAT_GAIN };
   }
 
+  /* ------------------------------------------------------------------
+     10-B. v1.4.0 — 잠재력 강화 / 잠재력 배지 던전 / 플레이 모드 선택
+     ------------------------------------------------------------------ */
+  function actPotUpgrade(uid, typeIdx) {
+    var c = findCard(uid); if (!c) return { ok: false, msg: '카드를 찾을 수 없습니다.' };
+    var ti = Math.floor(Number(typeIdx));
+    if (isNaN(ti) || ti < 0 || ti >= POT_DEFS.length) return { ok: false, msg: '잠재력 종류가 올바르지 않습니다.' };
+    var pot = normalizePotArr(c.pot);
+    var cur = pot[ti];
+    if (cur >= POT_MAX) return { ok: false, msg: '💎 ' + POT_DEFS[ti].key + ' 잠재력 최고 등급(' + POT_TIERS[POT_MAX] + ') 달성!' };
+    var cost = potUpgradeCost(cur);
+    var pd = POT_DEFS[ti];
+    save.res.potBadges = normalizePotBadges(save.res.potBadges);
+    var haveBadge = save.res.potBadges[pd.key][cost.grade] || 0;
+    if (haveBadge < cost.badges) return { ok: false, msg: '❌ ' + pd.key + ' ' + cost.gradeName + ' 잠재력 배지가 부족합니다. (필요 ' + cost.badges + '개 · 보유 ' + haveBadge + '개)' };
+    if ((save.res.pt || 0) < cost.pt) return { ok: false, msg: '포인트가 부족합니다. (필요 P ' + fmtInt(cost.pt) + ')' };
+    var before = cardCalc(c);
+    save.res.potBadges[pd.key][cost.grade] = haveBadge - cost.badges;
+    save.res.pt -= cost.pt;
+    pot[ti] = cur + 1;
+    c.pot = pot;
+    var after = cardCalc(c);
+    saveGame();
+    return {
+      ok: true, typeIdx: ti, key: pd.key, from: cur, to: cur + 1, tier: POT_TIERS[cur], nextTier: POT_TIERS[cur + 1],
+      grade: cost.grade, gradeName: cost.gradeName, badges: cost.badges, pt: cost.pt,
+      ovrBefore: before.ovr, ovrAfter: after.ovr, bonusBefore: potTierBonus(cur), bonusAfter: potTierBonus(cur + 1),
+      left: save.res.potBadges[pd.key][cost.grade]
+    };
+  }
+
+  // 잠재력 배지 던전 단계 정보 — 1·5·9 하급 / 2·6·10 중급 / 3·7·11 상급 / 4·8·12 최상급 (grade = (단계-1) % 4)
+  function potStageInfo(stage) {
+    var s = clamp(Math.floor(Number(stage) || 1), 1, POT_DUNGEON_STAGES);
+    var grade = (s - 1) % 4;
+    var ovr = Math.round(45 + (s - 1) * (115 - 45) / (POT_DUNGEON_STAGES - 1));   // 45 → 115
+    var drop = 2 + Math.floor((s - 1) / 4);                                       // 2 / 3 / 4개
+    return { stage: s, grade: grade, gradeName: POT_GRADE_NAMES[grade], ovr: ovr, drop: drop };
+  }
+
+  // 요일 오픈 규칙 — 월 A · 화 B · 수 C · 목 D · 금 E · 토·일 전체 오픈 (getDay: 일 0, 월 1 … 토 6)
+  function potDayOpen(typeIdx, date) {
+    var pd = POT_DEFS[typeIdx]; if (!pd) return false;
+    var d = (date && typeof date.getDay === 'function') ? date : new Date();
+    return pd.dow.indexOf(d.getDay()) >= 0;
+  }
+  function potDungeonDayInfo(date) {
+    var d = (date && typeof date.getDay === 'function') ? date : new Date();
+    var dow = d.getDay();
+    var names = ['일', '월', '화', '수', '목', '금', '토'];
+    return {
+      dow: dow, dayName: names[dow], openAll: (dow === 0 || dow === 6),
+      open: POT_DEFS.map(function (pd) { return pd.dow.indexOf(dow) >= 0; })
+    };
+  }
+
+  function simulatePotGame(typeIdx, stage) {
+    var pd = POT_DEFS[typeIdx]; if (!pd || !save) return null;
+    var info = potStageInfo(stage);
+    var oppList = DATA.teams.filter(function (t) { return t.id !== save.teamId; });
+    if (!oppList.length) return null;
+    var oppT = oppList[(info.stage - 1 + typeIdx * 2) % oppList.length];
+    var myPow = r1(teamPower().power + 1.0);   // 홈 어드밴티지 +1.0 (내 팀 홈)
+    return simulateGame(save.teamId, oppT.id, {
+      homePow: myPow, awayPow: info.ovr, awayPlay: aiLineupPlayers(oppT.id),
+      homeName: teamShort(save.teamId), awayName: oppT.short,
+      homeFull: teamOf(save.teamId).name,
+      awayFull: '잠재력 배지 던전 · ' + pd.key + ' ' + pd.bat + '/' + pd.pit + ' ' + info.stage + '단계 (OVR ' + info.ovr + ')'
+    });
+  }
+
+  function recordPotResult(sim, ctx) {
+    ctx = ctx || {};
+    var typeIdx = (ctx.type != null) ? Number(ctx.type) : 0;
+    if (isNaN(typeIdx) || !POT_DEFS[typeIdx]) typeIdx = 0;
+    var info = potStageInfo(ctx.stage != null ? ctx.stage : 1);
+    var pd = POT_DEFS[typeIdx];
+    var win = sim.winnerId === save.teamId, draw = !!sim.draw;
+    var earned = 0;
+    save.res.potBadges = normalizePotBadges(save.res.potBadges);
+    if (win) {
+      save.res.potBadges[pd.key][info.grade] += info.drop;
+      earned = info.drop;
+    }
+    save.stat.games = (save.stat.games || 0) + 1;
+    if (win) save.stat.wins = (save.stat.wins || 0) + 1;
+    else if (draw) save.stat.draws = (save.stat.draws || 0) + 1;
+    else save.stat.losses = (save.stat.losses || 0) + 1;
+    saveGame();
+    return {
+      win: win, draw: draw, earned: earned, typeIdx: typeIdx, key: pd.key, stage: info.stage,
+      grade: info.grade, gradeName: info.gradeName, drop: info.drop, ovr: info.ovr,
+      have: save.res.potBadges[pd.key][info.grade]
+    };
+  }
+
+  function startPotMatch(typeIdx, stage, quick) {
+    var pd = POT_DEFS[typeIdx];
+    if (!pd) { toast('잠재력 정보를 찾을 수 없습니다.'); return; }
+    if (!potDayOpen(typeIdx)) {
+      toast('🔒 오늘은 ' + pd.key + ' 잠재력이 열리지 않습니다. (' + pd.days + ' 오픈 · 토·일 전체 오픈)');
+      return;
+    }
+    var info = potStageInfo(stage);
+    var sim = simulatePotGame(typeIdx, info.stage);
+    if (!sim) { toast('던전 경기를 준비할 수 없습니다.'); return; }
+    var ctx = { mode: 'pot', type: typeIdx, stage: info.stage, grade: info.grade, label: pd.key };
+    if (quick) { finishMatchFlow(sim, ctx); return; }
+    pendingGame = { sim: sim, ctx: ctx };
+    var ml = byId('matchLoading');
+    byId('mlTitle').textContent = '잠재력 배지 던전 · ' + pd.key + ' ' + info.stage + '단계 (OVR ' + info.ovr + ')';
+    byId('mlMatch').textContent = sim.awayName + ' vs ' + sim.homeName + ' · ' + info.gradeName + ' 배지 ×' + info.drop;
+    ml.hidden = false; ml.classList.remove('is-hidden'); ml.setAttribute('aria-hidden', 'false');
+    setTimeout(function () {
+      ml.classList.add('is-hidden');
+      setTimeout(function () { ml.hidden = true; }, 460);
+      Live.open(sim, ctx);
+    }, 1200);
+  }
+
+  function showPotResultModal(sim, ctx, pr) {
+    var pd = POT_DEFS[pr.typeIdx];
+    var win = pr.win, draw = pr.draw;
+    var homeWL = winLoseCls(sim.hs, sim.as), awayWL = winLoseCls(sim.as, sim.hs);
+    var pb = normalizePotBadges(save.res.potBadges);
+    var h = '<div class="result-hero"><div class="rh-label">💎 잠재력 배지 던전 · ' + pd.key + ' ' + esc(pd.bat) + ' / ' + esc(pd.pit) + ' · ' + pr.stage + '단계 (OVR ' + pr.ovr + ')</div>'
+      + '<div class="rh-score"><span class="rh-' + homeWL + '">' + esc(teamShort(sim.homeId)) + ' ' + sim.hs + '</span><small>:</small><span class="rh-' + awayWL + '">' + sim.as + ' ' + esc(sim.awayName) + '</span></div>'
+      + '<div class="rh-teams">' + esc(sim.homeFull) + ' vs ' + esc(sim.awayFull) + '</div></div>';
+    if (sim.mvp) {
+      h += '<div class="mvp-banner"><span class="mvp-ico">🏅</span><div>경기 MVP — <b>' + esc(sim.mvp.name) + '</b> (' + esc(sim.mvp.side) + ') · ' + esc(sim.mvp.line) + '</div></div>';
+    }
+    h += linescoreHtml(sim);
+    if (pr.earned > 0) {
+      h += '<div class="notice ok">획득: <b>' + pd.key + ' · ' + pr.gradeName + ' 잠재력 배지 ×' + pr.earned + '</b></div>';
+    } else {
+      h += '<div class="notice warn">' + (draw ? '무승부' : '패배') + ' — 획득한 배지가 없습니다. 승리 시 <b>' + pr.gradeName + ' 배지 ×' + pr.drop + '</b> 지급!</div>';
+    }
+    h += '<div class="hint">보유 배지 (' + pd.key + ') — 하급 <b>' + fmtInt(pb[pd.key][0]) + '</b> · 중급 <b>' + fmtInt(pb[pd.key][1]) + '</b> · 상급 <b>' + fmtInt(pb[pd.key][2]) + '</b> · 최상급 <b>' + fmtInt(pb[pd.key][3]) + '</b> · <b>선수관리 → 잠재력</b>에서 강화에 사용!</div>';
+    h += '<details class="mt10"><summary style="cursor:pointer;font-weight:800;font-size:13px">📋 전체 박스스코어 보기</summary>' + boxHtml(sim) + '</details>';
+    h += '<div class="modal-foot"><button type="button" class="btn btn-primary" data-act="modal-close">확인</button></div>';
+    openModal({ title: (win ? '🎉 승리! ' : draw ? '🤝 무승부 ' : '😢 패배 ') + '— 잠재력 배지 던전 ' + pr.stage + '단계', body: h });
+    render();
+  }
+
+  function playModeModalHtml() {
+    var lg = save.league;
+    var di = potDungeonDayInfo();
+    var openKeys = [];
+    POT_DEFS.forEach(function (pd, i) { if (di.open[i]) openKeys.push(pd.key); });
+    var h = '<div class="playmode-box">'
+      + '<div class="playmode-lead">무엇을 플레이할까요?</div>'
+      + '<button type="button" class="playmode-card league" data-act="play-league">'
+      + '<span class="pm-ico">⚾</span><span class="pm-main"><b>리그 경기</b><small>' + esc(nextMatchLabel(lg)) + ' · ' + esc(RANKS[lg.rank].name) + '</small></span><span class="pm-arrow">→</span>'
+      + '</button>'
+      + '<button type="button" class="playmode-card pot" data-act="play-pot-dungeon">'
+      + '<span class="pm-ico">💎</span><span class="pm-main"><b>잠재력 배지</b><small>' + di.dayName + '요일 오픈: ' + (di.openAll ? 'A · B · C · D · E 전체 오픈!' : openKeys.join(' · ') + ' 잠재력') + ' · 12단계 던전</small></span><span class="pm-arrow">→</span>'
+      + '</button>'
+      + '<div class="hint">리그 경기는 기존 리그 경기 진행 화면으로 이동하고, 잠재력 배지는 요일별로 열리는 배지 던전을 엽니다. (토·일은 5종 전체 오픈)</div>'
+      + '</div>';
+    return h;
+  }
+  function openPlayModal() { openModal({ title: '▶ 플레이 모드 선택', body: playModeModalHtml() }); }
+
+  function pagePotDungeon() {
+    var di = potDungeonDayInfo();
+    if (ui.potDungeon.type == null || !POT_DEFS[ui.potDungeon.type]) {
+      var def = 0; for (var di0 = 0; di0 < POT_DEFS.length; di0++) if (di.open[di0]) { def = di0; break; }
+      ui.potDungeon.type = def;
+    }
+    var sel = ui.potDungeon.type;
+    var pb = normalizePotBadges(save.res.potBadges);
+    var h = '<div class="panel pd-head">'
+      + '<div class="pd-dayline"><span class="pd-daysun">' + di.dayName + '요일</span>'
+      + (di.openAll ? '토·일 전체 오픈! <b>A · B · C · D · E</b> 5종 잠재력 모두 도전할 수 있습니다.' : '오늘은 <b>' + POT_DEFS.filter(function (pd, i) { return di.open[i]; }).map(function (pd) { return pd.key + ' ' + pd.bat + '/' + pd.pit; }).join(' · ') + '</b> 잠재력만 열립니다.') + '</div>'
+      + '<div class="pd-sched">'
+      + [1, 2, 3, 4, 5].map(function (dw, i) { return '<span class="pd-sched-cell' + (di.dow === dw ? ' on' : '') + '">' + ['월', '화', '수', '목', '금'][i] + ' <b>' + POT_DEFS[i].key + '</b></span>'; }).join('')
+      + '<span class="pd-sched-cell all' + (di.openAll ? ' on' : '') + '">토·일 전체 오픈</span></div>'
+      + '<div class="hint">요일별로 해당 잠재력 던전만 열리고, <b>토요일·일요일은 5종 전체 오픈</b>입니다. 잠재력마다 12단계 난이도(AI OVR 45 → 115)가 있으며 <b>1·5·9 하급 · 2·6·10 중급 · 3·7·11 상급 · 4·8·12 최상급</b> 배지를 승리 시 획득합니다.</div>'
+      + '</div>';
+    h += '<div class="pot-tabs">';
+    POT_DEFS.forEach(function (pd, i) {
+      var open = di.open[i];
+      h += '<button type="button" class="pot-tab' + (i === sel ? ' on' : '') + (open ? ' open' : ' locked') + '" data-act="pot-tab" data-v="' + i + '">'
+        + '<span class="pt-key">' + pd.key + '</span>'
+        + '<span class="pt-main"><b>' + esc(pd.bat) + ' / ' + esc(pd.pit) + '</b><small>' + (open ? '🔓 오늘 오픈' : '🔒 ' + pd.days + ' 오픈') + '</small></span>'
+        + '<span class="pt-day">' + pd.days + '</span>'
+        + '</button>';
+    });
+    h += '</div>';
+    var pdSel = POT_DEFS[sel], isOpen = di.open[sel];
+    h += '<div class="panel pd-detail' + (isOpen ? '' : ' locked') + '">'
+      + '<div class="sec-head"><h2>' + pdSel.key + ' 잠재력 · 타자 ' + esc(pdSel.bat) + ' / 투수 ' + esc(pdSel.pit) + '</h2><span class="sec-sub">' + pdSel.days + ' 오픈</span></div>'
+      + '<div class="pd-inv">';
+    for (var g = 0; g < 4; g++) {
+      h += '<span class="pd-inv-item g' + g + '">' + POT_GRADE_ICO[g] + ' ' + POT_GRADE_NAMES[g] + ' <b>' + fmtInt(pb[pdSel.key][g]) + '</b></span>';
+    }
+    h += '</div>';
+    if (!isOpen) {
+      h += '<div class="notice warn mt6">🔒 오늘은 <b>' + pdSel.key + ' ' + esc(pdSel.bat) + ' / ' + esc(pdSel.pit) + '</b> 잠재력이 열리지 않습니다. <b>' + pdSel.days + '</b>에 도전하세요! (토·일은 5종 전체 오픈)</div>';
+    }
+    h += '<div class="pd-stages">';
+    for (var st = 1; st <= POT_DUNGEON_STAGES; st++) {
+      var si = potStageInfo(st);
+      h += '<div class="pd-stage g' + si.grade + '">'
+        + '<div class="pd-stage-head"><span class="pd-stage-no">' + si.stage + '</span>'
+        + '<div class="pd-stage-main"><div class="pd-stage-name">' + si.stage + '단계 <span class="pd-grade g' + si.grade + '">' + POT_GRADE_ICO[si.grade] + ' ' + si.gradeName + '</span> <span class="pd-ovr">OVR ' + si.ovr + '</span></div>'
+        + '<div class="pd-stage-rew">승리 시 <b>' + si.gradeName + ' 잠재력 배지 ×' + si.drop + '</b> · 패배 0개</div></div></div>'
+        + '<div class="pd-stage-btns"><button type="button" class="btn btn-primary btn-sm" data-act="pot-challenge" data-type="' + sel + '" data-stage="' + si.stage + '"' + (isOpen ? '' : ' disabled') + '>▶ 관전 도전</button>'
+        + '<button type="button" class="btn btn-outline btn-sm" data-act="pot-quick" data-type="' + sel + '" data-stage="' + si.stage + '"' + (isOpen ? '' : ' disabled') + '>⏩ 빠른 시뮬</button></div>'
+        + '</div>';
+    }
+    h += '</div>'
+      + '<div class="hint">배지는 <b>선수관리 → 잠재력</b>에서 해당 잠재력(A~E)의 강화에 사용합니다. 던전에서 얻은 배지는 그 잠재력에만 쓰입니다.</div>'
+      + '</div>';
+    return h;
+  }
+
   /* ---- v1.2.3 특별 소집 (국가대표 · 골든글러브 · 올스타 통일) ---- */
   function callMapOf(kind) {
     if (kind === 'national') return DATA.nationalByName;
@@ -1768,7 +2072,7 @@
     // 기본 카드를 대상 카드(국가대표/골든글러브/올스타 ★5)로 변환 (성장 정보 초기화)
     var idx = -1; for (i = 0; i < save.roster.length; i++) if (save.roster[i].uid === baseUid) { idx = i; break; }
     if (idx < 0) return { ok: false, msg: '기본 카드를 찾을 수 없습니다.' };
-    save.roster[idx] = { uid: c.uid, card: d.uid, star: d.star || 5, lv: 0, exp: 0, enh: 0, enhAlloc: [], trainAlloc: [], limitLv: 0, trainCapBonus: 0, spTrainLv: 0, failStreak: 0 };
+    save.roster[idx] = { uid: c.uid, card: d.uid, star: d.star || 5, lv: 0, exp: 0, enh: 0, enhAlloc: [], trainAlloc: [], limitLv: 0, trainCapBonus: 0, spTrainLv: 0, pot: [0, 0, 0, 0, 0], failStreak: 0 };
     save.dex[d.uid] = true;
     if (kind === 'national') save.stat.national = (save.stat.national || 0) + 1;
     else if (kind === 'gg') save.stat.ggcall = (save.stat.ggcall || 0) + 1;
@@ -2001,7 +2305,7 @@
   function pageTitleOf(name) {
     return ({
       attend: '📅 출석체크', missions: '🏆 업적', national: '🎖 특별 소집', special: '🎖 특별 소집', help: '❓ 도움말',
-      scout: '🎯 스카우트', league: '⚔️ 리그', event: '🎪 이벤트', spshop: '🛒 특별 상점'
+      scout: '🎯 스카우트', league: '⚔️ 리그', event: '🎪 이벤트', spshop: '🛒 특별 상점', potdungeon: '💎 잠재력 배지 던전'
     }[name] || '');
   }
   function openPage(name) {
@@ -2009,7 +2313,7 @@
     ui.page = name;
     var root = byId('pageRoot');
     root.hidden = false;
-    var backLabel = (name === 'scout' || name === 'league') ? '← 홈' : '← 뒤로';
+    var backLabel = (name === 'scout' || name === 'league' || name === 'potdungeon') ? '← 홈' : '← 뒤로';
     root.innerHTML = '<div class="page-topbar"><button type="button" class="backbtn" data-act="page-back">' + backLabel + '</button><h2>' + pageTitleOf(name) + '</h2></div><div class="page-body" id="pageBody"></div>';
     renderPage();
     try { root.scrollTop = 0; } catch (e) {}
@@ -2030,6 +2334,7 @@
     else if (ui.page === 'league') body.innerHTML = viewLeague();
     else if (ui.page === 'event') body.innerHTML = pageEventHtml();
     else if (ui.page === 'spshop') body.innerHTML = viewSpecialShop();
+    else if (ui.page === 'potdungeon') body.innerHTML = pagePotDungeon();
   }
 
   /* ------------------------------------------------------------------
@@ -2401,7 +2706,7 @@
       + '<button type="button" class="h2-scoutbtn" data-act="open-scout"><span class="h2-scout-ico">🎯</span><span>스카우트</span></button>'
       + '<button type="button" class="h2-couponbtn" data-act="open-coupon" aria-label="쿠폰 코드 입력"><span class="h2-coupon-ico">🎟</span><span>쿠폰</span></button>'
       + '</div>'
-      + '<button type="button" class="h2-playbtn" data-act="open-league"><span class="h2-play-main">플레이</span><span class="h2-play-sub">' + esc(nextMatchLabel(lg)) + '</span></button>'
+      + '<button type="button" class="h2-playbtn" data-act="open-play"><span class="h2-play-main">플레이</span><span class="h2-play-sub">' + esc(nextMatchLabel(lg)) + '</span></button>'
       + '</div>';
     h += '</div>';
     return h;
@@ -2529,6 +2834,7 @@
       + growthTileHtml('special')
       + growthTileHtml('enh')
       + growthTileHtml('limit')
+      + growthTileHtml('pot')
       + '</div></div>';
     h += '<div class="growth-res">'
       + '<div class="gr-cell"><small>훈련카드</small><b>🎴 ' + fmtInt(save.res.tc || 0) + '</b></div>'
@@ -2744,6 +3050,43 @@
           + '<button type="button" class="btn btn-gold" data-act="cd-sp" data-method="coin"' + ((spNoPt || (save.res.lc || 0) < SPECIAL_COIN) ? ' disabled' : '') + '>🪙 코인 ' + SPECIAL_COIN + '개로 특훈</button></div>';
         h += '<div class="hint">★ 특훈은 Lv.' + SPECIAL_MAX + '까지 — Lv.1당 모든 능력치 +' + SPECIAL_STAT_GAIN + ', 카드에 금빛·보랏빛 <b>특훈 Lv.X</b> 배지가 붙습니다.</div>';
       }
+      h += '</div>';
+    } else if (mode === 'pot') {
+      // v1.4.0 — 잠재력 강화 화면: A~E 5종 · 25단계 · 배지 4등급 재고 · 다음 단계 비용 · [잠재력 강화]
+      var potArr = normalizePotArr(c.pot);
+      var pb = normalizePotBadges(save.res.potBadges);
+      var roleLab = src.role === 'P' ? '투수' : '타자';
+      h += '<div class="cd-body pot-wrap">'
+        + '<div class="row between"><b>💎 잠재력 5종 · 25단계 (E → SR+)</b><span class="pill">보유 포인트 P ' + fmtInt(save.res.pt || 0) + '</span></div>'
+        + '<div class="hint">잠재력 A~E 각각은 <b>E(0) → SR+(24)</b> 25단계입니다. 단계가 오를수록 해당 능력치 보너스가 커지고(2단계마다 +1, 최고 +12), 높은 단계일수록 더 높은 등급의 배지가 필요합니다. 배지는 <b>홈 → 플레이 → 💎 잠재력 배지</b> 던전에서 요일에 맞는 잠재력으로 획득합니다.</div>';
+      POT_DEFS.forEach(function (pd, pi) {
+        var cur = potArr[pi], maxed = cur >= POT_MAX;
+        var cost = maxed ? null : potUpgradeCost(cur);
+        var lab = src.role === 'P' ? pd.pit : pd.bat;
+        var otherLab = src.role === 'P' ? pd.bat : pd.pit;
+        var statKey = src.role === 'P' ? pd.pitStat : pd.batStat;
+        var bonusNow = potTierBonus(cur), bonusNext = maxed ? bonusNow : potTierBonus(cur + 1);
+        h += '<div class="pot-card' + (maxed ? ' maxed' : '') + '">';
+        h += '<div class="pot-card-head"><span class="pot-key">' + pd.key + '</span><div class="pot-card-main"><div class="pot-name">' + esc(lab) + ' <small>' + roleLab + ' · ' + STAT_NAME[statKey] + '</small></div>'
+          + '<div class="pot-sub">타자 ' + esc(pd.bat) + ' / 투수 ' + esc(pd.pit) + ' · ' + pd.days + ' 던전 오픈</div></div>'
+          + '<span class="pot-tier tier-' + (cur >= 18 ? 3 : cur >= 12 ? 2 : cur >= 5 ? 1 : 0) + '">' + POT_TIERS[cur] + '</span></div>';
+        h += '<div class="pot-prog"><div class="gauge"><span class="gauge-fill" style="width:' + (cur / POT_MAX * 100) + '%"></span></div><span class="pot-step">' + cur + ' / ' + POT_MAX + ' 단계</span></div>';
+        h += '<div class="pot-bonus">현재 <b>' + STAT_NAME[statKey] + ' +' + bonusNow + '</b>' + (maxed ? '' : ' <span class="gp-arrow">→</span> 다음 <b class="gp-up">+' + bonusNext + '</b>') + '</div>';
+        h += '<div class="pot-badges">';
+        for (var g = 0; g < 4; g++) {
+          h += '<span class="pot-badge g' + g + (cost && cost.grade === g ? ' need' : '') + '">' + POT_GRADE_ICO[g] + ' ' + POT_GRADE_NAMES[g] + ' <b>' + fmtInt(pb[pd.key][g]) + '</b></span>';
+        }
+        h += '</div>';
+        if (maxed) {
+          h += '<div class="notice ok mt6">🏆 ' + pd.key + ' 잠재력 최고 등급 <b>' + POT_TIERS[POT_MAX] + '</b> 달성!</div>';
+        } else {
+          var have = pb[pd.key][cost.grade] || 0;
+          var enoughBadge = have >= cost.badges, enoughPt = (save.res.pt || 0) >= cost.pt;
+          h += '<div class="pot-cost">다음 <b>' + POT_TIERS[cost.target] + '</b> 강화: <b>' + POT_GRADE_NAMES[cost.grade] + ' 잠재력 배지 ×' + cost.badges + '</b> <span class="' + (enoughBadge ? 'ok' : 'lack') + '">(보유 ' + fmtInt(have) + ')</span> + <b>P ' + fmtInt(cost.pt) + '</b></div>';
+          h += '<div class="btn-row"><button type="button" class="btn btn-primary btn-block" data-act="cd-pot" data-v="' + pi + '"' + ((!enoughBadge || !enoughPt) ? ' disabled' : '') + '>💎 잠재력 강화 (' + POT_TIERS[cur] + ' → ' + POT_TIERS[cost.target] + ')</button></div>';
+        }
+        h += '</div>';
+      });
       h += '</div>';
     }
     // 다른 성장으로 빠른 이동 (같은 선수 유지)
@@ -3471,6 +3814,11 @@
   }
 
   function finishMatchFlow(sim, ctx) {
+    if (ctx && ctx.mode === 'pot') {
+      var pr = recordPotResult(sim, ctx);
+      showPotResultModal(sim, ctx, pr);
+      return;
+    }
     if (ctx && ctx.mode === 'event') {
       var ev = recordEventResult(sim, ctx);
       showEventResultModal(sim, ctx, ev);
@@ -4279,6 +4627,10 @@
     if (act === 'open-coupon') { openCouponModal(); return; }
     if (act === 'coupon-redeem') { submitCoupon(); return; }
     if (act === 'open-league') { ui.league.sub = 'play'; openPage('league'); return; }
+    // v1.4.0 — 홈 플레이 버튼 → 플레이 모드 선택 모달(리그 경기 / 잠재력 배지)
+    if (act === 'open-play') { if (!save) return; openPlayModal(); return; }
+    if (act === 'play-league') { if (!save) return; closeModal(); ui.league.sub = 'play'; openPage('league'); return; }
+    if (act === 'play-pot-dungeon') { if (!save) return; closeModal(); ui.potDungeon.type = null; openPage('potdungeon'); return; }
     if (act === 'open-event') { openPage('event'); return; }
     if (act === 'open-ach') { openPage('missions'); return; }
     if (act === 'open-attend') { openPage('attend'); return; }
@@ -4405,6 +4757,13 @@
       var rsp = actSpecialTrain(activeGrowthUid(), spMethod, spMat);
       if (!rsp.ok) { toast(rsp.msg); return; }
       toast('🌟 특훈 Lv.' + rsp.spTrainLv + ' 달성! 모든 능력치 +' + rsp.gain + ' · OVR ' + rsp.ovrBefore + ' → ' + rsp.ovrAfter + ' (' + rsp.used + ')', 2800);
+      refreshActiveGrowth(); return;
+    }
+    if (act === 'cd-pot') {
+      var potIdx = Number(t.getAttribute('data-v'));
+      var rpot = actPotUpgrade(activeGrowthUid(), potIdx);
+      if (!rpot.ok) { toast(rpot.msg); return; }
+      toast('💎 ' + rpot.key + ' 잠재력 ' + rpot.tier + ' → ' + rpot.nextTier + '! ' + rpot.gradeName + ' 배지 ×' + rpot.badges + ' 사용 · OVR ' + rpot.ovrBefore + ' → ' + rpot.ovrAfter + ' (보너스 +' + rpot.bonusBefore + ' → +' + rpot.bonusAfter + ')', 2800);
       refreshActiveGrowth(); return;
     }
     if (act === 'cd-line-in') {
@@ -4541,6 +4900,11 @@
     // ---- 이벤트 우승 레전드 승부 ----
     if (act === 'event-challenge') { startEventMatch(Number(t.getAttribute('data-tier')), false); return; }
     if (act === 'event-quick') { startEventMatch(Number(t.getAttribute('data-tier')), true); return; }
+
+    // ---- v1.4.0 잠재력 배지 던전 ----
+    if (act === 'pot-tab') { ui.potDungeon.type = Number(t.getAttribute('data-v')); renderPage(); return; }
+    if (act === 'pot-challenge') { startPotMatch(Number(t.getAttribute('data-type')), Number(t.getAttribute('data-stage')), false); return; }
+    if (act === 'pot-quick') { startPotMatch(Number(t.getAttribute('data-type')), Number(t.getAttribute('data-stage')), true); return; }
 
     // ---- 라이브 관전 조작 ----
     if (act === 'live-speed') { Live.setSpeed(Number(t.getAttribute('data-speed'))); return; }
@@ -4681,7 +5045,15 @@
     // v1.3.1 검증용
     coupons: function () { return COUPONS; }, couponKey: couponKey, redeemCoupon: redeemCoupon,
     openCouponModal: openCouponModal, couponModalHtml: couponModalHtml, submitCoupon: submitCoupon,
-    showCouponRewardModal: showCouponRewardModal, couponRewardItems: couponRewardItems
+    showCouponRewardModal: showCouponRewardModal, couponRewardItems: couponRewardItems,
+    // v1.4.0 검증용 — 잠재력 · 잠재력 배지 던전 · 플레이 모드 선택
+    potTiers: function () { return POT_TIERS; }, potDefs: function () { return POT_DEFS; },
+    potGradeNames: function () { return POT_GRADE_NAMES; }, potTierBonus: potTierBonus,
+    potUpgradeCost: potUpgradeCost, potUpgrade: actPotUpgrade, potNormalize: normalizePotArr,
+    potBadgesNormalize: normalizePotBadges, potStageInfo: potStageInfo, potStages: function () { return POT_DUNGEON_STAGES; },
+    potDayOpen: potDayOpen, potDayInfo: potDungeonDayInfo, potSim: simulatePotGame, potRecord: recordPotResult,
+    potStart: startPotMatch, showPotResultModal: showPotResultModal, pagePotDungeon: pagePotDungeon,
+    playModeModalHtml: playModeModalHtml, openPlayModal: openPlayModal, viewHome: viewHome
   };
 
 })(window);
