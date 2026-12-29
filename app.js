@@ -1,5 +1,5 @@
 /* =====================================================================
-   KBO경영 - 더 레전드 — v1.1.0
+   KBO경영 - 더 레전드 — v1.2.0
    1982~2026 시즌별 카드 감독 시뮬레이션 (vanilla JS, no build step)
    데이터: data/teams.json, data/players.json
    저장: localStorage 'kbo_legend_save_v1'
@@ -10,7 +10,7 @@
   /* ------------------------------------------------------------------
      1. 상수 / 확률표 / 비용표
      ------------------------------------------------------------------ */
-  var VERSION = 'v1.1.0';
+  var VERSION = 'v1.2.0';
   var SAVE_KEY = 'kbo_legend_save_v1';
 
   var STAR_COEF = [0.70, 0.78, 0.86, 0.93, 1.00];        // ★1~★5 능력치 계수
@@ -65,8 +65,9 @@
   var ENH_MAX_BASE = 5;                     // 기본 최대 강화 +5
   var LB_MAX = 5;                           // 한계 돌파 최대 5회 (+5 → +10)
 
-  // 스카우트 가격 (원)
-  var SCOUT_COST = { live: 8000000, season: 8000000, impact: 12000000, gg: 25000000, allstar: 25000000, national: 30000000 };
+  // 스카우트 가격 (원) — v1.2.0: 스카우트는 라이브 · 시즌 · 임팩트 · 골든글러브 4종만
+  var SCOUT_COST = { live: 8000000, season: 8000000, impact: 12000000, gg: 25000000 };
+  var SCOUT_KINDS = ['live', 'season', 'impact', 'gg'];
   var LIVE_STAR_ODDS = [0, 40, 25, 18, 11, 6];   // ★1..★5 (%) — index 1~5
 
   // 국가대표 소집 비용
@@ -91,6 +92,16 @@
 
   // 패치노트
   var PATCH_NOTES = [
+    {
+      version: 'v1.2.0', date: '2026-12-29', title: '홈 화면 개편 · 5탭 내비게이션 · KBO 중계 스코어보드!',
+      items: [
+        '🏠 <b>홈 화면 개편</b> — 왼쪽 위 팀명·순위·<b>평균 OVR</b>, 오른쪽 위 <b>이벤트 · 업적 · 출석체크</b> 버튼, 가운데 팀 에이스 카드가 빛나는 야구장 무대, 아래 <b>스카우트</b> 버튼과 빨간 <b>플레이</b> 버튼(다음 상대 표시)!',
+        '🧭 <b>하단 탭 5개</b> — <b>선수관리 · 라인업 · 홈 · 상점 · 관리</b> 순서로 재배치! 스카우트와 리그는 홈의 버튼으로 여는 <b>전용 페이지</b>(← 홈으로 돌아가기)로 이동했습니다.',
+        '📝 <b>패치노트</b>는 홈 아래에서 빠지고 <b>관리 → 패치노트</b> 탭으로! 관리에는 <b>도감 · 패치노트 · 설정/도움말</b>과 국가대표 소집 바로가기가 모입니다.',
+        '🎯 <b>스카우트 정리</b> — 라이브 · 시즌 무작위 · 임팩트 · 골든글러브 4종만 남겼습니다. 올스타·국가대표는 도감·선수단에 그대로 남고, 국가대표는 <b>국가대표 소집</b>으로만 획득합니다.',
+        '📺 <b>하이라이트 중계 대개편</b> — KBO TV 중계 감성의 메탈 스코어보드(팀 컬러 바 · 큰 점수 · R/H/E · ▲/▼ 이닝 배지 · 1~9회 이닝 라인스코어), 발광 B/S/O 표시등, 주자 이름이 보이는 다이아몬드, 투수·타자 매치업 스트립(투구수·OVR·오늘 타격), 실시간 구속 배지, <b>홈런! · 3루타! · 2루타! · 적시타! · 삼진! · 병살타! · 이닝 종료!</b> 임팩트 배너와 홈런 화면 플래시·흔들림, 최근 중계 3줄 로그!'
+      ]
+    },
     {
       version: 'v1.1.0', date: '2026-12-29', title: '모든 시즌·모든 선수 라이브 1~5성 + 임팩트 1장씩!',
       items: [
@@ -220,7 +231,7 @@
      4. 저장
      ------------------------------------------------------------------ */
   var save = null;
-  var ui = { tab: 'home', roster: { role: 'all', type: 'all', team: 'all' }, league: { sub: 'stand', myOnly: false }, dex: { type: 'all', team: 'all', year: 'all', limit: 120 }, modal: null, page: null, ob: { step: 1, manager: '', teamId: null, rep: null } };
+  var ui = { tab: 'home', roster: { role: 'all', type: 'all', team: 'all' }, league: { sub: 'stand', myOnly: false }, dex: { type: 'all', team: 'all', year: 'all', limit: 120 }, mgmt: { sub: 'dex' }, modal: null, page: null, ob: { step: 1, manager: '', teamId: null, rep: null } };
 
   function defaultRes() { return { pt: 20000, cash: 40000000, tc: 6, hc: 4, lb: 2, tk: 1 }; }
 
@@ -543,10 +554,10 @@
     function makeBox(players, teamId, pow) {
       return {
         teamId: teamId, name: teamShort(teamId),
-        batters: players.batters.map(function (p, i) { return { idx: i, name: p.name, pos: p.pos, ab: 0, r: 0, h: 0, hr: 0, rbi: 0, bb: 0, so: 0 }; }),
+        batters: players.batters.map(function (p, i) { return { idx: i, name: p.name, pos: p.pos, ovr: p.ovr || 0, ab: 0, r: 0, h: 0, hr: 0, rbi: 0, bb: 0, so: 0 }; }),
         pitchers: [
-          { name: players.sp[0] ? players.sp[0].name : '선발', ip: 0, h: 0, r: 0, er: 0, bb: 0, so: 0, role: 'SP' },
-          { name: players.rp[1] ? players.rp[1].name : (players.rp[0] ? players.rp[0].name : '마무리'), ip: 0, h: 0, r: 0, er: 0, bb: 0, so: 0, role: 'RP' }
+          { name: players.sp[0] ? players.sp[0].name : '선발', ovr: players.sp[0] ? (players.sp[0].ovr || 0) : 0, ip: 0, h: 0, r: 0, er: 0, bb: 0, so: 0, role: 'SP' },
+          { name: players.rp[1] ? players.rp[1].name : (players.rp[0] ? players.rp[0].name : '마무리'), ovr: players.rp[1] ? (players.rp[1].ovr || 0) : (players.rp[0] ? (players.rp[0].ovr || 0) : 0), ip: 0, h: 0, r: 0, er: 0, bb: 0, so: 0, role: 'RP' }
         ],
         runs: 0, hits: 0, errs: 0
       };
@@ -989,12 +1000,12 @@
     if (kind === 'season') return DATA.livePast;
     if (kind === 'impact') return DATA.byType.impact;
     if (kind === 'gg') return DATA.byType.gg;
-    if (kind === 'allstar') return DATA.byType.allstar;
-    if (kind === 'national') return DATA.byType.national;
+    // v1.2.0: 올스타·국가대표는 스카우트 대상이 아닙니다 (국가대표는 국가대표 소집으로 획득)
     return [];
   }
 
   function doScout(kind, count, useTicket) {
+    if (!SCOUT_COST[kind] || SCOUT_KINDS.indexOf(kind) < 0) return { ok: false, msg: '스카우트할 수 없는 카드 종류입니다.' };
     var pool = scoutPool(kind);
     if (!pool.length) return { ok: false, msg: '스카우트 풀이 비어 있습니다.' };
     var cost = SCOUT_COST[kind] * count;
@@ -1289,20 +1300,36 @@
     document.body.classList.remove('modal-open');
   }
 
+  function pageTitleOf(name) {
+    return ({
+      attend: '📅 출석체크', missions: '🏆 업적 · 가이드 미션', national: '🇰🇷 국가대표 소집', help: '❓ 도움말',
+      scout: '🎯 스카우트', league: '⚔️ 리그', event: '🎪 이벤트'
+    }[name] || '');
+  }
   function openPage(name) {
     ui.page = name;
     var root = byId('pageRoot');
     root.hidden = false;
-    root.innerHTML = '<div class="page-topbar"><button type="button" class="backbtn" data-act="page-back">← 뒤로</button><h2>' + ({ attend: '📅 출석체크', missions: '🎯 가이드 미션', national: '🇰🇷 국가대표 소집', help: '❓ 도움말' }[name] || '') + '</h2></div><div class="page-body" id="pageBody"></div>';
+    var backLabel = (name === 'scout' || name === 'league') ? '← 홈' : '← 뒤로';
+    root.innerHTML = '<div class="page-topbar"><button type="button" class="backbtn" data-act="page-back">' + backLabel + '</button><h2>' + pageTitleOf(name) + '</h2></div><div class="page-body" id="pageBody"></div>';
     renderPage();
+    try { root.scrollTop = 0; } catch (e) {}
   }
-  function closePage() { ui.page = null; byId('pageRoot').hidden = true; byId('pageRoot').innerHTML = ''; render(); }
+  function closePage() {
+    ui.page = null;
+    var root = byId('pageRoot');
+    if (root) { root.hidden = true; root.innerHTML = ''; }
+    render();
+  }
   function renderPage() {
     var body = byId('pageBody'); if (!body) return;
     if (ui.page === 'attend') body.innerHTML = pageAttendHtml();
     else if (ui.page === 'missions') body.innerHTML = pageMissionsHtml();
     else if (ui.page === 'national') body.innerHTML = pageNationalHtml();
     else if (ui.page === 'help') body.innerHTML = pageHelpHtml();
+    else if (ui.page === 'scout') body.innerHTML = viewScout();
+    else if (ui.page === 'league') body.innerHTML = viewLeague();
+    else if (ui.page === 'event') body.innerHTML = pageEventHtml();
   }
 
   /* ------------------------------------------------------------------
@@ -1395,15 +1422,23 @@
     if (ui.tab === 'home') view.innerHTML = viewHome();
     else if (ui.tab === 'roster') view.innerHTML = viewRoster();
     else if (ui.tab === 'lineup') view.innerHTML = viewLineup();
-    else if (ui.tab === 'scout') view.innerHTML = viewScout();
-    else if (ui.tab === 'league') view.innerHTML = viewLeague();
-    else if (ui.tab === 'dex') view.innerHTML = viewDex();
     else if (ui.tab === 'shop') view.innerHTML = viewShop();
+    else if (ui.tab === 'mgmt') view.innerHTML = viewMgmt();
+    else if (ui.tab === 'dex') view.innerHTML = viewDex();
+    else { ui.tab = 'home'; view.innerHTML = viewHome(); }
+    if (ui.tab === 'home' && !ui.page) { try { drawHomeCanvas(); } catch (e) {} }
+    if (ui.page) renderPage();
     view.scrollTop = 0;
     window.scrollTo(0, 0);
   }
 
-  function setTab(t) { ui.tab = t; render(); }
+  function setTab(t) {
+    if (ui.page) {
+      ui.page = null;
+      var pr = byId('pageRoot'); if (pr) { pr.hidden = true; pr.innerHTML = ''; }
+    }
+    ui.tab = t; render();
+  }
 
   /* ------------------------------------------------------------------
      15. 온보딩
@@ -1469,95 +1504,223 @@
   }
 
   /* ------------------------------------------------------------------
-     16. 홈 화면
+     16. 홈 화면 (v1.2.0 — 손그림 와이어프레임 반영)
      ------------------------------------------------------------------ */
+  function hexA(hex, a) {
+    hex = String(hex || '#ffffff').replace('#', '');
+    if (hex.length === 3) hex = hex[0] + hex[0] + hex[1] + hex[1] + hex[2] + hex[2];
+    var n = parseInt(hex, 16);
+    if (isNaN(n)) return 'rgba(255,255,255,' + a + ')';
+    return 'rgba(' + ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')';
+  }
+
+  function homeShowcaseCard() {
+    // 팀 대표 은퇴 ★5 카드 → 없으면 최고 OVR / ★5 카드
+    var best = null, bestScore = -1;
+    save.roster.forEach(function (c) {
+      var k = cardCalc(c), s = srcOf(c); if (!k || !s) return;
+      var special = (s.cardType === 'signature' || s.cardType === 'gg' || s.cardType === 'national' || s.cardType === 'allstar') ? 14 : 0;
+      var sc = k.ovr + c.star * 5 + special + (s.teamId === save.teamId ? 3 : 0) + (s.year <= 2025 ? 1 : 0);
+      if (sc > bestScore) { bestScore = sc; best = c; }
+    });
+    return best;
+  }
+
+  function roundRect2(c, x, y, w, h, r) {
+    c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath();
+  }
+
+  function drawHomeCanvas() {
+    var cv = byId('homeCanvas'); if (!cv || typeof cv.getContext !== 'function') return;
+    var c = null; try { c = cv.getContext('2d'); } catch (e) { c = null; }
+    if (!c || typeof c.createLinearGradient !== 'function') return;
+    var W = 760, H = 620;
+    var tc = teamColor(save.teamId);
+    // 하늘
+    var g = c.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, '#050a16'); g.addColorStop(0.42, '#0b1830'); g.addColorStop(0.68, '#0d2130'); g.addColorStop(1, '#07130d');
+    c.fillStyle = g; c.fillRect(0, 0, W, H);
+    // 별
+    for (var i = 0; i < 70; i++) {
+      var sx = (i * 197 + 31) % W, sy = (i * 83 + 17) % 240;
+      c.fillStyle = 'rgba(255,255,255,' + (0.06 + (i % 5) * 0.045) + ')';
+      c.fillRect(sx, sy, 1.7, 1.7);
+    }
+    // 구장 관중석 실루엣 (위로 솟은 곡선 밴드)
+    c.beginPath();
+    c.moveTo(-30, 330); c.quadraticCurveTo(W / 2, 128, W + 30, 330);
+    c.lineTo(W + 30, 368); c.quadraticCurveTo(W / 2, 196, -30, 368);
+    c.closePath(); c.fillStyle = '#0b162a'; c.fill();
+    c.strokeStyle = 'rgba(120,160,220,.10)'; c.lineWidth = 2;
+    for (i = 0; i < 5; i++) {
+      c.beginPath();
+      c.moveTo(-20, 338 + i * 6);
+      c.quadraticCurveTo(W / 2, 158 + i * 8, W + 20, 338 + i * 6);
+      c.stroke();
+    }
+    // 전광판
+    c.fillStyle = '#0a1322'; c.strokeStyle = 'rgba(140,180,240,.35)'; c.lineWidth = 2;
+    c.beginPath(); c.rect(W / 2 - 76, 110, 152, 42); c.fill(); c.stroke();
+    c.fillStyle = hexA(tc, 0.9); c.fillRect(W / 2 - 68, 120, 54, 8);
+    c.fillStyle = 'rgba(255,255,255,.35)'; c.fillRect(W / 2 - 8, 120, 76, 8);
+    c.fillStyle = 'rgba(255,255,255,.16)'; c.fillRect(W / 2 - 68, 134, 136, 5);
+    // 조명탑
+    var towers = [[66, 205], [W - 66, 205], [16, 300], [W - 16, 300]];
+    towers.forEach(function (t) {
+      var bx = t[0], by = t[1];
+      var rg = c.createRadialGradient(bx, by, 2, bx, by, 190);
+      rg.addColorStop(0, 'rgba(255,244,204,.65)'); rg.addColorStop(0.28, 'rgba(255,232,160,.16)'); rg.addColorStop(1, 'rgba(255,232,160,0)');
+      c.fillStyle = rg; c.beginPath(); c.arc(bx, by, 190, 0, Math.PI * 2); c.fill();
+      for (var lx = -1; lx <= 1; lx++) for (var ly = -1; ly <= 1; ly++) {
+        c.fillStyle = '#fff3c9'; c.beginPath(); c.arc(bx + lx * 8, by + ly * 7, 3, 0, Math.PI * 2); c.fill();
+      }
+      c.strokeStyle = 'rgba(190,210,240,.4)'; c.lineWidth = 3;
+      c.beginPath(); c.moveTo(bx, by + 12); c.lineTo(bx, by + 90); c.stroke();
+    });
+    // 외야 잔디
+    c.save();
+    c.beginPath(); c.ellipse(W / 2, 470, 470, 250, 0, 0, Math.PI * 2); c.clip();
+    c.fillStyle = '#123d26'; c.fillRect(0, 300, W, H - 300);
+    c.fillStyle = '#184f32';
+    for (i = 0; i < 10; i++) {
+      c.beginPath(); c.ellipse(W / 2, 520, 470 - i * 44, 240 - i * 22, 0, 0, Math.PI * 2); c.fill();
+      c.fillStyle = i % 2 === 0 ? '#154728' : '#195434';
+    }
+    c.restore();
+    // 담장
+    c.strokeStyle = '#27384f'; c.lineWidth = 14;
+    c.beginPath(); c.ellipse(W / 2, 470, 462, 242, 0, Math.PI * 1.02, Math.PI * 1.98); c.stroke();
+    c.strokeStyle = hexA(tc, 0.75); c.lineWidth = 3;
+    c.beginPath(); c.ellipse(W / 2, 470, 469, 249, 0, Math.PI * 1.06, Math.PI * 1.94); c.stroke();
+    // 파울 라인
+    c.strokeStyle = 'rgba(255,255,255,.7)'; c.lineWidth = 2.5;
+    c.beginPath(); c.moveTo(W / 2, 600); c.lineTo(112, 392); c.stroke();
+    c.beginPath(); c.moveTo(W / 2, 600); c.lineTo(W - 112, 392); c.stroke();
+    // 내야 흙 다이아몬드
+    c.save(); c.translate(W / 2, 512); c.rotate(Math.PI / 4);
+    c.fillStyle = '#84603c'; roundRect2(c, -142, -142, 284, 284, 22); c.fill();
+    c.fillStyle = '#73502f'; roundRect2(c, -124, -124, 248, 248, 18); c.fill();
+    c.fillStyle = '#1a5334'; roundRect2(c, -80, -80, 160, 160, 14); c.fill();
+    c.restore();
+    // 마운드
+    c.fillStyle = '#8f6842'; c.beginPath(); c.arc(W / 2, 506, 24, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#a67a4e'; c.beginPath(); c.arc(W / 2, 506, 18, 0, Math.PI * 2); c.fill();
+    // 베이스
+    [[W / 2 + 92, 512], [W / 2, 422], [W / 2 - 92, 512]].forEach(function (b) {
+      c.save(); c.translate(b[0], b[1]); c.rotate(Math.PI / 4);
+      c.fillStyle = '#fff'; c.fillRect(-6, -6, 12, 12); c.restore();
+    });
+    // 홈 플레이트
+    c.fillStyle = '#8f6842'; c.beginPath(); c.arc(W / 2, 598, 30, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#fff'; c.beginPath(); c.moveTo(W / 2 - 8, 598); c.lineTo(W / 2 + 8, 598); c.lineTo(W / 2 + 12, 606); c.lineTo(W / 2, 614); c.lineTo(W / 2 - 12, 606); c.closePath(); c.fill();
+    // 가운데 팀 컬러 글로우
+    var cg = c.createRadialGradient(W / 2, 330, 10, W / 2, 330, 290);
+    cg.addColorStop(0, hexA(tc, 0.42)); cg.addColorStop(0.42, hexA(tc, 0.14)); cg.addColorStop(1, hexA(tc, 0));
+    c.fillStyle = cg; c.fillRect(0, 0, W, H);
+    // 비네트
+    var vg = c.createRadialGradient(W / 2, H / 2, H * 0.34, W / 2, H / 2, H * 0.9);
+    vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(2,5,12,.68)');
+    c.fillStyle = vg; c.fillRect(0, 0, W, H);
+  }
+
+  function nextMatchLabel(lg) {
+    if (lg.finished) return '시즌 종료 · 새 시즌 시작';
+    var ng = nextMyGame();
+    if (!ng) return '진행할 경기 없음';
+    var oppId = ng.homeId === save.teamId ? ng.awayId : ng.homeId;
+    if (ng.mode === 'post') return 'vs ' + teamShort(oppId) + ' · ' + (ng.stage === 'sf' ? '4강' : '결승') + ' ' + ng.gameNo + '차전';
+    return 'vs ' + teamShort(oppId) + ' · ' + (lg.round + 1) + 'R';
+  }
+
   function viewHome() {
     var t = teamOf(save.teamId), lg = save.league, tp = teamPower(), st = standings();
     var myRow = null; st.forEach(function (s) { if (s.id === save.teamId) myRow = s; });
     var rankInfo = RANKS[lg.rank];
-    var h = '';
-    // hero
-    h += '<div class="home-hero" style="--tc:' + t.color + '">'
-      + '<div class="hh-top"><span class="hh-badge">' + rankInfo.name + '</span><span class="hh-season">' + save.seasonNo + '번째 시즌 · ' + lg.year + ' 시즌</span></div>'
-      + '<div class="hh-team">' + esc(t.name) + '</div>'
-      + '<div class="hh-manager">' + esc(save.manager) + ' 감독</div>'
-      + '<div class="hh-record"><span class="rank-pill">' + (myRow ? myRow.rank + '위' : '-') + '</span>'
-      + '<span>' + (myRow ? myRow.w + '승 ' + myRow.l + '패' + (myRow.d ? ' ' + myRow.d + '무' : '') : '0승 0패') + '</span>'
-      + '<span>정규리그 ' + Math.min(lg.round, lg.total) + ' / ' + lg.total + '경기</span></div>';
-    // power box
-    var aiAvg = r1(DATA.teams.reduce(function (a, x) { return a + aiPowerFor(x.id, lg.rank); }, 0) / DATA.teams.length);
-    var diff = r1(tp.power - aiAvg);
-    var maxP = Math.max(tp.power, aiAvg) * 1.25 + 1;
-    h += '<div class="power-box"><div class="pb-nums"><div class="pb-main"><small>팀 전력</small><b>' + tp.power.toFixed(1) + '</b></div>'
-      + '<div class="pb-avg"><small>리그 평균</small><b>' + aiAvg.toFixed(1) + '</b></div>'
-      + '<div class="pb-diff"><small>평균 대비</small><span class="' + (diff >= 0 ? 'up' : 'down') + '">' + (diff >= 0 ? '+' : '') + diff.toFixed(1) + '</span></div></div>'
-      + '<div class="pbar"><span class="pbar-fill" style="width:' + clamp(tp.power / maxP * 100, 2, 100) + '%"></span><span class="pbar-avg" style="left:' + clamp(aiAvg / maxP * 100, 0, 100) + '%"></span></div>'
-      + '<div class="pbar-legend"><span>타자 ' + tp.batAvg + ' · 선발 ' + tp.spAvg + ' · 불펜 ' + tp.rpAvg + '</span><span>세트덱 +' + tp.deck + '</span></div>';
-    // set deck & lineup chips
-    if (tp.deckTeams.length) {
-      var dt = tp.deckTeams.map(function (x) { return teamShort(x.id) + ' ×' + x.n + ' (+' + x.pts + 'p)'; }).join(' · ');
-      h += '<div class="setdeck on">🎯 세트덱: ' + esc(dt) + '</div>';
-    } else {
-      h += '<div class="setdeck">🎯 세트덱: 같은 구단(전신 포함) 카드 2장 이상을 라인업에 넣으면 ★별 포인트가 합산됩니다</div>';
-    }
-    var chips = '';
-    save.lineup.batters.forEach(function (u, i) {
-      var c = u && findCard(u);
-      if (!c) return;
-      var s = srcOf(c);
-      chips += '<span class="lu-chip" data-act="card" data-uid="' + c.uid + '"><span class="fdot" style="--fc:' + teamColor(s.teamId) + '"></span>' + (i + 1) + '번 ' + esc(s.name) + ' <b>' + cardOvr(c) + '</b></span>';
-    });
-    if (chips) h += '<div class="lineup-row">' + chips + '</div>';
-    h += '</div></div>';
-
-    // quick buttons
     var att = attendStatus();
     var nm = nextMission();
-    h += '<div class="quick-grid mb8">'
-      + '<button type="button" class="quick-btn" data-act="page" data-page="attend"><span class="qi">📅</span>출석체크' + (att.can ? '<span class="qbadge">출석 가능</span>' : '<span class="qbadge dim">완료</span>') + '</button>'
-      + '<button type="button" class="quick-btn" data-act="page" data-page="missions"><span class="qi">🎯</span>가이드 미션' + (nm && nm.done ? '<span class="qbadge">보상 받기!</span>' : '<span class="qbadge dim">' + (nm ? (nm.idx + 1) + '/8' : '완료') + '</span>') + '</button>'
-      + '<button type="button" class="quick-btn" data-act="page" data-page="national"><span class="qi">🇰🇷</span>국가대표 소집<span class="qbadge dim">' + nationalCandidateCount() + '명 가능</span></button>'
-      + '<button type="button" class="quick-btn" data-act="tab" data-tab="dex"><span class="qi">📚</span>도감<span class="qbadge dim">' + Object.keys(save.dex).length + '/' + DATA.cards.length + '</span></button>'
+    var achReady = !!(nm && nm.done);
+    var ace = homeShowcaseCard();
+    var h = '<div class="home2" style="--tc:' + t.color + ';--tc2:' + t.color2 + '">';
+    // 좌상단: 팀명 + 평균 OVR
+    h += '<div class="h2-top">'
+      + '<div class="h2-teambox">'
+      + '<div class="h2-tb-row1"><span class="h2-tdot"></span><span class="h2-tname">' + esc(t.name) + '</span><span class="h2-rankpill">' + esc(rankInfo.name) + ' · ' + (myRow ? myRow.rank + '위' : '-') + '</span></div>'
+      + '<div class="h2-tb-row2"><span class="h2-ovr-lab">평균 OVR</span><span class="h2-ovr-colon">:</span><b class="h2-ovr-val">' + tp.avg.toFixed(1) + '</b>'
+      + (tp.deck > 0 ? '<span class="h2-deck">세트덱 +' + tp.deck.toFixed(1) + '</span>' : '')
+      + '</div></div>';
+    // 우상단: 이벤트 / 업적 / 출석체크
+    h += '<div class="h2-side">'
+      + '<button type="button" class="h2-sbtn" data-act="open-event"><span>🎪</span>이벤트</button>'
+      + '<button type="button" class="h2-sbtn" data-act="open-ach"><span>🏆</span>업적' + (achReady ? '<i class="h2-dot"></i>' : '') + '</button>'
+      + '<button type="button" class="h2-sbtn" data-act="open-attend"><span>📅</span>출석체크' + (att.can ? '<i class="h2-dot"></i>' : '') + '</button>'
       + '</div>';
-
-    // next game
-    var ng = nextMyGame();
-    h += '<div class="panel next-game">';
-    if (lg.finished) {
-      var aw = lg.awards || {};
-      var champT = teamOf(lg.champion);
-      h += '<div class="sec-head"><h2>🏁 시즌 종료</h2><span class="sec-sub">' + rankInfo.name + '</span></div>'
-        + '<div class="center" style="font-size:15px;font-weight:900">' + (aw.isChamp ? '🏆 우승! ' : '') + esc(champT ? champT.name : '') + ' 챔피언</div>'
-        + '<div class="hint center">' + (aw.isChamp && aw.rankedUp ? '다음 리그: <b>' + RANKS[aw.nextRank].name + '</b> 승격!' : (aw.isChamp ? '최고 리그 정상에 올랐습니다!' : '다음 시즌에 다시 도전하세요.')) + '</div>'
-        + '<div class="btn-row"><button type="button" class="btn btn-primary btn-lg btn-block" data-act="new-season">🔄 새 시즌 시작</button></div>';
-    } else if (ng) {
-      var oppId = ng.homeId === save.teamId ? ng.awayId : ng.homeId;
-      var isHome = ng.homeId === save.teamId;
-      var oppT = teamOf(oppId);
-      var label = ng.mode === 'post' ? ('🏆 ' + (ng.stage === 'sf' ? '4강' : '결승') + ' ' + ng.gameNo + '차전') : ('정규리그 ' + (lg.round + 1) + '라운드 / ' + lg.total);
-      h += '<div class="sec-head"><h2>⚾ 다음 경기</h2><span class="sec-sub">' + label + '</span></div>'
-        + '<div class="ng-teams"><span>' + (isHome ? '🏠 ' : '✈️ ') + esc(teamShort(save.teamId)) + '</span><span class="ng-vs">VS</span><span>' + esc(oppT.short) + (isHome ? '' : ' 🏠') + '</span></div>'
-        + '<div class="ng-sub">' + (isHome ? '홈' : '원정') + ' · ' + esc(oppT.stadium) + ' · 상대 전력 ' + myPowerFor(oppId).toFixed(1) + '</div>'
-        + '<div class="btn-row"><button type="button" class="btn btn-primary btn-lg btn-block" data-act="play-next">▶ 경기 진행 (경기장 관전)</button></div>';
-      if (ng.mode === 'regular') h += '<div class="btn-row"><button type="button" class="btn btn-outline" data-act="play-round">⏩ 라운드 진행 (' + lg.schedule[lg.round].length + '경기)</button></div>';
-    } else {
-      h += '<div class="center hint">진행할 경기가 없습니다.</div>';
-    }
     h += '</div>';
+    // 가운데 히어로: 야구장 무대 + 에이스 카드
+    h += '<div class="h2-hero">'
+      + '<canvas id="homeCanvas" class="h2-canvas" width="760" height="620"></canvas>'
+      + '<div class="h2-hero-fade"></div>'
+      + (ace ? '<div class="h2-hero-label">팀 에이스</div><div class="h2-ace">' + cardHtml(ace, 'big') + '</div>' : '')
+      + '<div class="h2-hero-rec">' + (myRow ? myRow.w + '승 ' + myRow.l + '패' + (myRow.d ? ' ' + myRow.d + '무' : '') + ' · ' : '') + esc(save.manager) + ' 감독</div>'
+      + '</div>';
+    // 하단: 스카우트 + 플레이
+    h += '<div class="h2-bottom">'
+      + '<button type="button" class="h2-scoutbtn" data-act="open-scout"><span class="h2-scout-ico">🎯</span><span>스카우트</span></button>'
+      + '<button type="button" class="h2-playbtn" data-act="open-league"><span class="h2-play-main">플레이</span><span class="h2-play-sub">' + esc(nextMatchLabel(lg)) + '</span></button>'
+      + '</div>';
+    h += '</div>';
+    return h;
+  }
 
-    // recent results
-    if (lg.results && lg.results.length) {
-      h += '<div class="panel"><div class="sec-head"><h2>📋 최근 경기</h2><button type="button" class="linkbtn" data-act="tab" data-tab="league">리그 전체 →</button></div>';
-      var rs = lg.results.slice(-5).reverse();
-      rs.forEach(function (r) {
-        var hw = r.hs > r.as;
-        h += '<div class="sr-game' + (r.mine ? ' mine' : '') + '"><span class="g-t ' + (hw ? 'win' : '') + '">' + esc(teamShort(r.home)) + '</span><span class="g-s">' + r.hs + ' : ' + r.as + '</span><span class="g-b ' + (!hw && r.hs !== r.as ? 'win' : '') + '">' + esc(teamShort(r.away)) + '</span></div>';
-      });
+  /* ------------------------------------------------------------------
+     16-B. 관리 탭 (도감 · 패치노트 · 설정/도움말 + 국가대표 소집)
+     ------------------------------------------------------------------ */
+  function viewMgmt() {
+    var sub = (ui.mgmt && ui.mgmt.sub) || 'dex';
+    var h = '<div class="page-head"><h1>⚙ 관리</h1><div class="page-sub">도감 · 패치노트 · 설정/도움말</div></div>';
+    h += '<div class="subtabs mgmt-tabs">'
+      + '<button type="button" class="subtab' + (sub === 'dex' ? ' on' : '') + '" data-act="mgmt-sub" data-v="dex">📚 도감</button>'
+      + '<button type="button" class="subtab' + (sub === 'patch' ? ' on' : '') + '" data-act="mgmt-sub" data-v="patch">📝 패치노트</button>'
+      + '<button type="button" class="subtab' + (sub === 'settings' ? ' on' : '') + '" data-act="mgmt-sub" data-v="settings">⚙ 설정/도움말</button>'
+      + '</div>';
+    h += '<button type="button" class="mgmt-nat" data-act="page" data-page="national"><span class="mn-ico">🇰🇷</span><div><b>국가대표 소집</b><small>기본 카드 → 국가대표 ★5 · 소집 가능 ' + nationalCandidateCount() + '명</small></div><span class="mn-arrow">→</span></button>';
+    if (sub === 'patch') h += pagePatchHtml();
+    else if (sub === 'settings') h += pageSettingsHelpHtml();
+    else h += viewDex(true);
+    return h;
+  }
+
+  function pagePatchHtml() {
+    var h = '';
+    PATCH_NOTES.forEach(function (p) {
+      h += '<div class="panel patch-card"><div class="patch-head"><span class="patch-ver">' + esc(p.version) + '</span><span class="patch-title">' + esc(p.title) + '</span><span class="patch-date">' + esc(p.date || '') + '</span></div>';
+      (p.items || []).forEach(function (it) { h += '<div class="patch-item">• ' + it + '</div>'; });
       h += '</div>';
-    }
+    });
+    return h;
+  }
 
-    // patch notes
-    h += '<div class="panel"><div class="sec-head"><h2>📝 패치노트 <small>' + VERSION + '</small></h2></div>';
+  function pageSettingsHelpHtml() {
+    var h = pageHelpHtml();
+    h += '<div class="panel"><div class="sec-head"><h2>⚙ 설정</h2><span class="sec-sub">' + VERSION + '</span></div>'
+      + '<div class="row between" style="font-size:12.5px"><span class="dim">감독</span><b>' + esc(save.manager) + '</b></div>'
+      + '<div class="row between mt6" style="font-size:12.5px"><span class="dim">구단</span><b>' + esc(teamOf(save.teamId).name) + '</b></div>'
+      + '<div class="row between mt6" style="font-size:12.5px"><span class="dim">시즌</span><b>' + (save.seasonNo || 1) + '번째 · ' + RANKS[save.league.rank].name + '</b></div>'
+      + '<div class="row between mt6" style="font-size:12.5px"><span class="dim">저장 위치</span><b>이 기기 브라우저</b></div>'
+      + '<div class="btn-row"><button type="button" class="btn btn-danger-ghost btn-block" data-act="reset-save">🗑 게임 데이터 초기화</button></div>'
+      + '<div class="hint">초기화하면 선수단·리그·자원이 모두 삭제되고 처음부터 시작합니다.</div></div>';
+    return h;
+  }
+
+  function pageEventHtml() {
+    var att = attendStatus();
+    var nm = nextMission();
+    var h = '<div class="panel"><div class="sec-head"><h2>🎪 진행 중 이벤트</h2><span class="sec-sub">' + VERSION + '</span></div>';
+    h += '<div class="event-banner mb8" data-act="page" data-page="attend"><span class="eb-ico">📅</span><div class="eb-main"><div class="eb-title">7일 출석체크</div><div class="eb-sub">' + (att.can ? '오늘 출석 가능! Day ' + att.day + ' 보상 받기' : '오늘 출석 완료 · 연속 ' + att.streak + '일') + '</div></div><span>→</span></div>';
+    h += '<div class="event-banner mb8" data-act="page" data-page="national"><span class="eb-ico">🇰🇷</span><div class="eb-main"><div class="eb-title">국가대표 소집</div><div class="eb-sub">기본 카드 + P 20,000 + ₩1,000만 + 재료 2장 → 국가대표 ★5 · 가능 ' + nationalCandidateCount() + '명</div></div><span>→</span></div>';
+    h += '<div class="event-banner mb8" data-act="page" data-page="missions"><span class="eb-ico">🏆</span><div class="eb-main"><div class="eb-title">가이드 미션 · 업적</div><div class="eb-sub">' + (nm ? (nm.done ? '달성! 보상 받기 가능 (' + (nm.idx + 1) + '/8)' : '진행 중 ' + (nm.idx + 1) + '/8 — ' + esc(nm.m.name)) : '모든 미션 완료!') + '</div></div><span>→</span></div>';
+    h += '<div class="event-banner mb8" data-act="open-scout"><span class="eb-ico">🎯</span><div class="eb-main"><div class="eb-title">스카우트 10회 10% 할인</div><div class="eb-sub">라이브 · 시즌 무작위 · 임팩트 · 골든글러브 4종 스카우트</div></div><span>→</span></div>';
+    h += '<div class="hint">이벤트는 상시 진행되며, 보상은 각 화면에서 받을 수 있습니다.</div></div>';
+    h += '<div class="panel"><div class="sec-head"><h2>🆕 ' + VERSION + ' 업데이트</h2></div>';
     PATCH_NOTES[0].items.forEach(function (it) { h += '<div class="patch-item">• ' + it + '</div>'; });
     h += '</div>';
     return h;
@@ -1577,7 +1740,7 @@
     });
     list.sort(function (a, b) { return cardOvr(b) - cardOvr(a) || b.star - a.star; });
 
-    var h = '<div class="page-head"><h1>🃏 선수단</h1><div class="page-sub">보유 카드 <b>' + save.roster.length + '장</b> · 도감 <b>' + Object.keys(save.dex).length + ' / ' + DATA.cards.length + '</b></div></div>';
+    var h = '<div class="page-head"><h1>🃏 선수관리</h1><div class="page-sub">보유 카드 <b>' + save.roster.length + '장</b> · 도감 <b>' + Object.keys(save.dex).length + ' / ' + DATA.cards.length + '</b></div></div>';
     // role chips
     h += '<div class="chip-row">'
       + chip('roster-role', 'all', '전체', f.role) + chip('roster-role', 'B', '타자', f.role) + chip('roster-role', 'P', '투수', f.role)
@@ -1798,15 +1961,13 @@
     { kind: 'live', ico: '⚾', name: '라이브 스카우트', desc: '1982~2026 전 시즌 라이브 · ★1~★5 랜덤!', c1: '#3a86ff', c2: 'rgba(90,150,255,.35)' },
     { kind: 'season', ico: '🗓', name: '시즌 무작위', desc: '2026 제외 전 시즌 라이브 · ★1~★5 랜덤!', c1: '#16a085', c2: 'rgba(60,220,170,.3)' },
     { kind: 'impact', ico: '⚡', name: '임팩트 스카우트', desc: '전 시즌 임팩트 ★4 · 798종 확정!', c1: '#b5480f', c2: 'rgba(255,150,60,.35)' },
-    { kind: 'gg', ico: '🏅', name: '골든글러브', desc: '1982~2026 골든글러브 ★5 · 353종!', c1: '#c8901a', c2: 'rgba(255,210,90,.35)' },
-    { kind: 'allstar', ico: '🌟', name: '올스타', desc: '올스타전 MVP ★5 · 강화 완전 보호!', c1: '#5d6f9e', c2: 'rgba(210,225,255,.4)' },
-    { kind: 'national', ico: '🇰🇷', name: '국가대표', desc: '태극마크 ★5 · 베이징 금·WBC 준우승·프리미어12 우승', c1: '#20458f', c2: 'rgba(255,90,90,.4)' }
+    { kind: 'gg', ico: '🏅', name: '골든글러브', desc: '1982~2026 골든글러브 ★5 · 353종!', c1: '#c8901a', c2: 'rgba(255,210,90,.35)' }
   ];
 
   function viewScout() {
     var h = '<div class="page-head"><h1>🎯 스카우트</h1><div class="page-sub">자금으로 카드를 뽑고, <b>10회 뽑기</b>는 10% 할인!</div></div>';
     h += '<div class="notice">💰 보유 자금 <b>' + fmtWon(save.res.cash) + '</b> · 🎟 스카우트권 <b>' + (save.res.tk || 0) + '</b>장 <span class="dim">(시즌 무작위 1회 무료)</span></div>';
-    h += '<div class="scout-grid">';
+    h += '<div class="scout-grid scout-grid-4">';
     SCOUT_CARDS.forEach(function (s) {
       var pool = scoutPool(s.kind);
       var cost = SCOUT_COST[s.kind];
@@ -1824,7 +1985,8 @@
       + '<div class="hint">• <b>라이브</b>: 1982~2026 전 시즌 라이브 카드 ' + scoutPool('live').length + '종을 ★1(40%) ~ ★5(6%) 확률로 뽑습니다.<br>'
       + '• <b>시즌 무작위</b>: 2026 제외 과거 시즌 라이브 카드 ' + scoutPool('season').length + '종 · ★1~★5 랜덤.<br>'
       + '• <b>임팩트</b>: 전 시즌 임팩트 카드 ' + scoutPool('impact').length + '종 · ★4 확정!<br>'
-      + '• <b>골든글러브 · 올스타 · 국가대표</b>: ★5 확정! 국가대표 카드는 스카우트 외에 <b>국가대표 소집</b>으로도 얻을 수 있습니다.<br>'
+      + '• <b>골든글러브</b>: 1982~2026 골든글러브 ★5 · ' + scoutPool('gg').length + '종 확정!<br>'
+      + '• <b>국가대표</b> 카드는 스카우트가 아니라 <b>관리 → 국가대표 소집</b>(또는 상점·이벤트)으로만 획득합니다.<br>'
       + '• 중복 카드는 <b>강화 재료 · 한계 돌파 재료</b>로 유용합니다.</div></div>';
     return h;
   }
@@ -2001,11 +2163,12 @@
   /* ------------------------------------------------------------------
      22. 도감
      ------------------------------------------------------------------ */
-  function viewDex() {
+  function viewDex(embed) {
     var f = ui.dex;
     var owned = save.dex || {};
     var total = DATA.cards.length, got = Object.keys(owned).filter(function (k) { return DATA.cardByUid[k]; }).length;
-    var h = '<div class="page-head"><h1>📚 도감</h1><div class="page-sub">1982~2026 KBO 시즌 카드 수집 현황</div></div>';
+    var h = '';
+    if (!embed) h += '<div class="page-head"><h1>📚 도감</h1><div class="page-sub">1982~2026 KBO 시즌 카드 수집 현황</div></div>';
     h += '<div class="dex-stats"><div class="dex-cell"><small>수집 카드</small><b>' + got + '</b></div><div class="dex-cell"><small>전체 카드</small><b>' + total + '</b></div><div class="dex-cell"><small>수집률</small><b>' + (total ? Math.round(got / total * 100) : 0) + '%</b></div></div>';
     h += '<div class="gauge mb8"><span class="gauge-fill" style="width:' + (total ? got / total * 100 : 0) + '%"></span></div>';
 
@@ -2109,7 +2272,7 @@
     return h;
   }
   function pageMissionsHtml() {
-    var h = '<div class="panel"><div class="sec-head"><h2>🎯 가이드 미션</h2><span class="sec-sub">8단계</span></div><div class="mission-list">';
+    var h = '<div class="panel"><div class="sec-head"><h2>🏆 가이드 미션 · 업적</h2><span class="sec-sub">8단계</span></div><div class="mission-list">';
     MISSIONS.forEach(function (m, i) {
       var done = missionDone(m.id), claimed = !!save.missions.claimed[m.id];
       h += '<div class="mission' + (done ? ' done' : '') + (claimed ? ' claimed' : '') + '"><span class="m-ico">' + m.ico + '</span><div class="m-main"><div class="m-name">' + (i + 1) + '. ' + m.name + '</div><div class="m-reward">보상: ' + rewardText(m.reward) + '</div></div>'
@@ -2117,6 +2280,14 @@
         + '</div>';
     });
     h += '</div></div>';
+    // 감독 업적
+    var s = save.stat || {};
+    var gotDex = Object.keys(save.dex || {}).filter(function (k) { return DATA.cardByUid[k]; }).length;
+    function achCell(lab, val) { return '<div class="ach-cell"><small>' + lab + '</small><b>' + val + '</b></div>'; }
+    h += '<div class="panel"><div class="sec-head"><h2>🏅 감독 업적</h2><span class="sec-sub">' + esc(save.manager) + ' 감독</span></div><div class="ach-grid">'
+      + achCell('총 경기', s.games || 0) + achCell('승리', s.wins || 0) + achCell('우승', s.champs || 0) + achCell('시즌', save.seasonNo || 1)
+      + achCell('스카우트', s.scouts || 0) + achCell('훈련', s.trains || 0) + achCell('강화', s.enhances || 0) + achCell('수집 카드', gotDex)
+      + '</div></div>';
     return h;
   }
 
@@ -2131,7 +2302,7 @@
     var byName = {};
     save.roster.forEach(function (c) { var s = srcOf(c); if (s && DATA.nationalByName[s.name]) { if (!byName[s.name]) byName[s.name] = []; byName[s.name].push(c); } });
     var names = Object.keys(byName).sort();
-    if (!names.length) return h + '<div class="empty">국가대표 후보 선수의 카드가 선수단에 없습니다.<br>국가대표 카드(스카우트 🇰🇷)나 2000 시드니·2008 베이징·2009 WBC·2015 프리미어12·2022 항저우·2024 프리미어12 대표 선수의 카드를 보유하면 소집할 수 있습니다.</div>';
+    if (!names.length) return h + '<div class="empty">국가대표 후보 선수의 카드가 선수단에 없습니다.<br>2000 시드니·2008 베이징·2009 WBC·2015 프리미어12·2022 항저우·2024 프리미어12 대표 선수의 카드를 보유하면 소집할 수 있습니다.</div>';
 
     h += '<div class="panel"><div class="sec-head"><h2>소집 가능 선수</h2><span class="sec-sub">' + names.length + '명</span></div><div class="slot-list">';
     names.forEach(function (nm) {
@@ -2185,12 +2356,15 @@
   function pageHelpHtml() {
     return '<div class="panel"><div class="sec-head"><h2>❓ KBO경영 - 더 레전드 도움말</h2></div>'
       + '<div class="patch-item">• <b>카드 6종</b>: 라이브(★1~5, ×1.00) · 임팩트(★4, ×1.04) — <b>모든 시즌·모든 선수</b>에게 기본 1장씩! · 시그니처(★5, ×1.08) · 골든글러브(★5, ×1.05) · 올스타(★5, ×1.05 · 강화 완전 보호) · 국가대표(★5, ×1.07) — 특수 카드는 자격 선수만.</div>'
+      + '<div class="patch-item">• <b>하단 탭 5개</b>: 선수관리 · 라인업 · 홈 · 상점 · 관리. <b>스카우트</b>와 <b>리그</b>는 홈의 버튼으로 여는 전용 페이지이며 ← 홈 버튼으로 돌아옵니다.</div>'
+      + '<div class="patch-item">• <b>관리</b>: 도감 · 패치노트 · 설정/도움말 · 국가대표 소집 바로가기.</div>'
+      + '<div class="patch-item">• <b>스카우트</b>: 라이브(전 시즌 798종 · ★1~5 랜덤) · 시즌 무작위(2026 제외 607종 · ★1~5) · 임팩트(798종 · ★4 확정) · 골든글러브(353종 · ★5) 4종. 10회 뽑기 10% 할인, 스카우트권은 시즌 무작위 1회 무료. 국가대표는 스카우트가 아니라 <b>국가대표 소집</b>으로만!</div>'
       + '<div class="patch-item">• <b>성장</b>: 훈련(훈련카드 + 포인트) → 강화(+1~+10, 강화카드) → 한계 돌파(같은 선수 카드 또는 돌파권)</div>'
       + '<div class="patch-item">• <b>라인업</b>: 타자 9명(1~9번 · C/1B/2B/3B/SS/LF/CF/RF/DH) + 선발 5명 + 불펜·마무리 2명. 같은 구단(전신 포함) 카드 2장 이상 → <b>세트덱</b> 포인트 합산!</div>'
       + '<div class="patch-item">• <b>리그</b>: 루키 3리그 → 아마추어 → 세미프로 → 익스트림 → 프로 → 마스터 → 그랜드마스터 → 월드챔피언십 (24단계). 아마추어 이상은 4강·결승 포스트시즌.</div>'
-      + '<div class="patch-item">• <b>경기 관전</b>: 경기 시작 → 스플래시 → 탑다운 야구장 생중계(관전 전용). 1x/2x/4x 배속, 결과 바로보기 가능.</div>'
+      + '<div class="patch-item">• <b>경기 관전</b>: 경기 시작 → 스플래시 → 탑다운 야구장 생중계(관전 전용). KBO 중계 스타일 스코어보드 · 이닝 라인스코어 · B/S/O 표시등 · 주자 다이아몬드 · 투수/타자 매치업 · 구속 배지 · 임팩트 배너 · 최근 중계 3줄 로그. 1x/2x/4x 배속, 결과 바로보기 가능.</div>'
       + '<div class="patch-item">• <b>국가대표 소집</b>: 국가대표 이력 선수의 기본 카드 + P 20,000 + ₩1,000만 + 재료 카드 2장 → 국가대표 ★5</div>'
-      + '<div class="patch-item">• <b>저장</b>: 이 기기 브라우저(localStorage 키 <code>kbo_legend_save_v1</code>)에 자동 저장됩니다.</div>'
+      + '<div class="patch-item">• <b>저장</b>: 이 기기 브라우저(localStorage 키 <code>kbo_legend_save_v1</code>)에 자동 저장됩니다. 관리 → 설정/도움말에서 초기화할 수 있습니다.</div>'
       + '<div class="patch-item">• <b>데이터 출처</b>: KBO 공식 기록(koreabaseball.com) · 레전드 40 · 골든글러브 · 올스타전 MVP · 국가대표 명단. 시즌 사진은 KBO CDN 공식 선수 이미지.</div>'
       + '</div>';
   }
@@ -2321,6 +2495,7 @@
     var state = { inn: 1, half: 'T', outs: 0, b: 0, s: 0, bases: [false, false, false], away: 0, home: 0, hits: { away: 0, home: 0 } };
     var anim = { active: false, t0: 0, dur: 1100, play: null, parts: [], started: false };
     var raf = 0, running = false, gapUntil = 0, finished = false;
+    var logs = [];   // 최근 중계 로그 (최신이 앞)
     var GEOM = {};
     var BASE_POS = { '1': [462, 392], '2': [360, 292], '3': [258, 392], 'H': [360, 498], 'B': [396, 492], 'X': [492, 430] };
     var MOUND = [360, 392];
@@ -2338,17 +2513,21 @@
 
     function open(simData, ctxData) {
       sim = simData; ctxInfo = ctxData;
-      plays = sim.plays || []; idx = 0; speed = 1; finished = false;
+      plays = sim.plays || []; idx = 0; speed = 1; finished = false; logs = [];
       state = { inn: 1, half: 'T', outs: 0, b: 0, s: 0, bases: [false, false, false], away: 0, home: 0, hits: { away: 0, home: 0 } };
       anim = { active: false, t0: 0, dur: 1100, play: null, parts: [] };
       gapUntil = 0;
       var lv = byId('liveView');
-      lv.hidden = false; lv.setAttribute('aria-hidden', 'false');
+      lv.hidden = false; lv.classList.remove('hr-shake'); lv.setAttribute('aria-hidden', 'false');
       canvas = byId('liveCanvas'); ctx = canvas.getContext('2d');
       var sp = byId('liveSpeed').querySelectorAll('.spd');
       for (var i = 0; i < sp.length; i++) sp[i].classList.toggle('on', sp[i].getAttribute('data-speed') === '1');
-      renderScoreboard();
-      byId('liveTicker').innerHTML = '<span class="tk-text">🔔 플레이볼! ' + esc(sim.awayName) + ' vs ' + esc(sim.homeName) + ' — 경기 시작!</span>';
+      var bEl = byId('liveBanner'); if (bEl) { bEl.innerHTML = ''; bEl.className = 'live-banner'; }
+      var ieEl = byId('liveInningEnd'); if (ieEl) { ieEl.innerHTML = ''; ieEl.className = 'live-inning-end'; }
+      var pvEl = byId('livePitch'); if (pvEl) { pvEl.innerHTML = ''; pvEl.className = 'live-pitch'; }
+      logs = ['🔔 플레이볼! ' + sim.awayName + ' vs ' + sim.homeName + ' — 경기 시작!'];
+      renderTicker();
+      renderScoreboard(null);
       running = true;
       var last = performance.now();
       function loop(ts) {
@@ -2384,12 +2563,13 @@
       state.b = p.b; state.s = p.s; state.outs = p.outs;
       state.bases = (p.bases || [false, false, false]).slice();
       state.away = p.away; state.home = p.home;
-      // 하이라이트 티커
-      var tk = byId('liveTicker');
-      var prev = idx > 0 ? plays[idx - 1].text : '';
-      tk.innerHTML = '<span class="tk-text">' + esc(p.text) + '</span>' + (prev ? '<span class="tk-prev">이전: ' + esc(prev) + '</span>' : '');
-      renderScoreboard(p);
       idx++;
+      // 최근 중계 로그 (3줄) + 하이라이트 배너 + 스코어보드
+      logs.unshift(p.text);
+      if (logs.length > 12) logs.length = 12;
+      renderTicker();
+      renderScoreboard(p);
+      showBanner(p);
     }
     function playDuration(p) {
       if (p.type === 'HR') return 1150;
@@ -2429,8 +2609,11 @@
     function endGame() {
       if (finished) return;
       finished = true;
-      renderScoreboard(plays.length ? plays[plays.length - 1] : null);
-      byId('liveTicker').innerHTML = '<span class="tk-text">🏁 경기 종료! ' + esc(sim.awayName) + ' ' + sim.as + ' : ' + sim.hs + ' ' + esc(sim.homeName) + '</span>';
+      var lastP = plays.length ? plays[plays.length - 1] : null;
+      logs.unshift('🏁 경기 종료! ' + sim.awayName + ' ' + sim.as + ' : ' + sim.hs + ' ' + sim.homeName);
+      renderTicker();
+      renderScoreboard(lastP);
+      var ic = byId('liveInningEnd'); if (ic) { ic.innerHTML = '<b>경기 종료</b>'; ic.className = 'live-inning-end show'; }
       var myCtx = ctxInfo, mySim = sim;
       setTimeout(function () {
         close();
@@ -2740,45 +2923,207 @@
       c.fillStyle = g; c.fillRect(0, 0, W, H);
     }
 
-    /* ---- 스코어보드 ---- */
+    /* ---- 방송형 스코어보드 / 중계 연출 (v1.2.0) ---- */
+    function hashStr(s) { s = String(s || ''); var h = 0; for (var i = 0; i < s.length; i++) h = ((h << 5) - h + s.charCodeAt(i)) | 0; return Math.abs(h); }
+    function pitchesInPlay(p) { return 2 + ((p.n * 7 + (p.type === 'K' ? 3 : 0)) % 5); }
+    function pitchSpeedOf(p) { return 138 + (hashStr((p.pitcher || 'P') + '#' + p.n) % 20); }
+
+    function bannerFor(p) {
+      if (!p) return null;
+      var txt = p.text || '', runs = p.runs || 0;
+      if (p.type === 'HR') return { t: '홈런!', cls: 'bn-hr', big: true };
+      if (p.type === 'H3') return { t: '3루타!', cls: 'bn-hit', big: true };
+      if (p.type === 'H2') return { t: '2루타!', cls: 'bn-hit', big: true };
+      if (p.type === 'H1') return runs > 0 ? { t: '적시타!', cls: 'bn-rbi', big: true } : { t: '안타!', cls: 'bn-hit', big: false };
+      if (p.type === 'K') return { t: '삼진!', cls: 'bn-k', big: false };
+      if (txt.indexOf('병살타') >= 0) return { t: '병살타!', cls: 'bn-dp', big: true };
+      if (txt.indexOf('희생플라이') >= 0) return { t: '희생플라이!', cls: 'bn-hit', big: false };
+      if (p.type === 'BB') return { t: '볼넷!', cls: 'bn-bb', big: false };
+      if (p.type === 'HBP') return { t: '몸에 맞는 공!', cls: 'bn-bb', big: false };
+      if (p.type === 'ERR') return { t: '실책 출루!', cls: 'bn-err', big: false };
+      return { t: '아웃!', cls: 'bn-out', big: false };
+    }
+
+    function showBanner(p) {
+      var el = byId('liveBanner');
+      var bn = bannerFor(p);
+      if (el) {
+        if (!bn) { el.innerHTML = ''; el.className = 'live-banner'; }
+        else {
+          el.innerHTML = '<span class="bn-text">' + bn.t + '</span>' + (p.batter ? '<span class="bn-sub">' + esc(p.batter) + '</span>' : '');
+          el.className = 'live-banner show ' + bn.cls + (bn.big ? ' bn-big' : '');
+          void el.offsetWidth;
+          el.classList.add('bn-anim');
+        }
+      }
+      var ie = byId('liveInningEnd');
+      if (ie) {
+        if (p && p.outs >= 3) {
+          ie.innerHTML = '<b>' + p.inn + '회 ' + (p.half === 'T' ? '초' : '말') + '</b> · 이닝 종료!';
+          ie.className = 'live-inning-end show';
+        } else { ie.innerHTML = ''; ie.className = 'live-inning-end'; }
+      }
+      var lv = byId('liveView'), fl = byId('liveFlash');
+      if (p && bn && (bn.cls === 'bn-hr' || bn.cls === 'bn-rbi' || bn.cls === 'bn-hit')) {
+        if (fl) { fl.classList.remove('flash-on'); void fl.offsetWidth; fl.classList.add('flash-on'); setTimeout(function () { fl.classList.remove('flash-on'); }, 420); }
+        if (p.type === 'HR' && lv) { lv.classList.remove('hr-shake'); void lv.offsetWidth; lv.classList.add('hr-shake'); setTimeout(function () { lv.classList.remove('hr-shake'); }, 620); }
+      }
+      var pv = byId('livePitch');
+      if (pv) {
+        if (p && p.pitcher) {
+          var spd = pitchSpeedOf(p);
+          pv.innerHTML = '<span class="pv-ico">⚾</span><b>' + spd + '</b><small>km/h</small>';
+          pv.className = 'live-pitch show' + (spd >= 150 ? ' pv-hot' : '');
+        } else { pv.innerHTML = ''; pv.className = 'live-pitch'; }
+      }
+    }
+
+    function renderTicker() {
+      var el = byId('liveTicker'); if (!el) return;
+      var h = '<div class="tk-head"><span class="tk-live"><i></i>LIVE 중계</span></div><div class="tk-lines">';
+      for (var i = 0; i < Math.min(3, logs.length); i++) {
+        h += '<div class="tk-line' + (i === 0 ? ' new' : '') + '"><span class="tk-num">' + (i === 0 ? '●' : '○') + '</span><span class="tk-text">' + esc(logs[i]) + '</span></div>';
+      }
+      h += '</div>';
+      el.innerHTML = h;
+    }
+
+    function liveLines(shownN) {
+      var away = [], home = [], maxInn = 1;
+      for (var i = 0; i < shownN; i++) {
+        var pl = plays[i]; if (!pl) continue;
+        var inn = pl.inn; if (inn > maxInn) maxInn = inn;
+        while (away.length < inn) away.push(0);
+        while (home.length < inn) home.push(0);
+        if (pl.half === 'T') away[inn - 1] += (pl.runs || 0);
+        else home[inn - 1] += (pl.runs || 0);
+      }
+      return { away: away, home: home, maxInn: maxInn };
+    }
+
+    function nameBases(shownN) {
+      var cur = ['', '', ''];
+      for (var i = 0; i < shownN; i++) {
+        var pl = plays[i]; if (!pl) continue;
+        var old = cur.slice();
+        var mv = pl.moves || [];
+        for (var m = 0; m < mv.length; m++) {
+          var from = mv[m].from, to = mv[m].to;
+          var nm = from === 'B' ? (pl.batter || '') : (old[Number(from) - 1] || '');
+          if (to === '1' || to === '2' || to === '3') cur[Number(to) - 1] = nm;
+        }
+        if (pl.bases) for (var k = 0; k < 3; k++) if (!pl.bases[k]) cur[k] = '';
+      }
+      return cur;
+    }
+    function shortName(n) { n = String(n || ''); return n.length > 2 ? n.slice(0, 2) : n; }
+
     function renderScoreboard(p) {
       if (!sim) return;
-      var inn = p ? p.inn : (plays.length ? plays[plays.length - 1].inn : 1);
-      var half = p ? p.half : (plays.length ? plays[plays.length - 1].half : 'T');
-      var a = p ? p.away : 0, h = p ? p.home : 0;
-      var innText = (p ? p.inn : 1) + '회' + (p && p.half === 'B' ? '말' : '초');
-      var bxA = sim.box.away, bxH = sim.box.home;
-      // 히트/에러는 현재 플레이 시점까지 근사치 → 최종 박스의 값을 경기 종료 후 표시, 진행 중에는 점수만
-      var sb = byId('liveScoreboard');
-      sb.innerHTML = '<div class="sb-row">'
-        + '<div class="sb-team away"><span class="sb-dot" style="background:' + sim.awayColor + '"></span><span class="sb-name">' + esc(sim.awayName) + '</span><span class="sb-score">' + (p ? p.away : 0) + '</span></div>'
-        + '<div class="sb-mid"><div class="sb-inn">' + (finished ? '경기 종료' : innText) + '</div><div class="sb-rhe">H ' + (p ? (p.ah || 0) : 0) + ' - ' + (p ? (p.hh || 0) : 0) + '</div></div>'
-        + '<div class="sb-team home"><span class="sb-score">' + (p ? p.home : 0) + '</span><span class="sb-name">' + esc(sim.homeName) + '</span><span class="sb-dot" style="background:' + sim.homeColor + '"></span></div>'
+      var shownN = idx;
+      var lastP = p || (shownN ? plays[shownN - 1] : null);
+      var inn = lastP ? lastP.inn : 1;
+      var half = lastP ? lastP.half : 'T';
+      var awayScore = lastP ? lastP.away : 0, homeScore = lastP ? lastP.home : 0;
+      var ah = lastP ? (lastP.ah || 0) : 0, hh = lastP ? (lastP.hh || 0) : 0;
+      var ae = lastP ? (lastP.ae || 0) : 0, he = lastP ? (lastP.he || 0) : 0;
+
+      // ---- 방송 스코어보드 바 ----
+      var innBadge = finished
+        ? '<span class="bs-final">경기 종료</span>'
+        : '<span class="bs-inn"><span class="bs-arrow">' + (half === 'T' ? '▲' : '▼') + '</span><b>' + inn + '회</b></span>';
+      byId('liveScoreboard').innerHTML = '<div class="bs-bar">'
+        + '<div class="bs-side away" style="--tcol:' + sim.awayColor + '">'
+        + '<span class="bs-cbar"></span>'
+        + '<div class="bs-tinfo"><span class="bs-abbr">' + esc(sim.awayName) + '</span><span class="bs-rhe">R ' + awayScore + ' · H ' + ah + ' · E ' + ae + '</span></div>'
+        + '<span class="bs-score">' + awayScore + '</span>'
+        + '</div>'
+        + '<div class="bs-center">' + innBadge + '<span class="bs-tag">KBO 중계</span></div>'
+        + '<div class="bs-side home" style="--tcol:' + sim.homeColor + '">'
+        + '<span class="bs-score">' + homeScore + '</span>'
+        + '<div class="bs-tinfo right"><span class="bs-abbr">' + esc(sim.homeName) + '</span><span class="bs-rhe">R ' + homeScore + ' · H ' + hh + ' · E ' + he + '</span></div>'
+        + '<span class="bs-cbar"></span>'
+        + '</div>'
         + '</div>';
-      // 이닝 스트립
-      var maxInn = Math.max(sim.lines.home.length, sim.lines.away.length, inn);
-      var curInn = p ? p.inn : 1;
-      var strip = '';
-      for (var i = 1; i <= maxInn; i++) {
-        var la = '', lh = '';
-        if (i < curInn || finished) {
-          la = i <= sim.lines.away.length ? sim.lines.away[i - 1] : '';
-          lh = i <= sim.lines.home.length ? sim.lines.home[i - 1] : (i <= sim.lines.away.length ? 'X' : '');
-        }
-        strip += '<div class="inning-cell' + (i === curInn && !finished ? ' cur' : '') + '"><span>' + i + '</span><b><span class="ic-a">' + la + '</span> · <span class="ic-h">' + lh + '</span></b></div>';
+
+      // ---- 1~9회(+연장) 이닝 라인스코어 스트립 ----
+      var lines, maxInn;
+      if (finished) {
+        lines = sim.lines; maxInn = Math.max(lines.away.length, lines.home.length, 9);
+      } else {
+        var ll = liveLines(shownN); lines = { away: ll.away, home: ll.home }; maxInn = Math.max(ll.maxInn, 9);
       }
-      byId('liveStrip').innerHTML = strip;
-      // BSO
-      var bso = byId('liveBso');
-      bso.innerHTML = '<div class="bso-group"><span>B</span>'
-        + [0, 1, 2].map(function (i) { return '<span class="bso-dot b' + (i < (p ? p.b : 0) ? ' on' : '') + '"></span>'; }).join('') + '</div>'
-        + '<div class="bso-group"><span>S</span>'
-        + [0, 1].map(function (i) { return '<span class="bso-dot s' + (i < (p ? p.s : 0) ? ' on' : '') + '"></span>'; }).join('') + '</div>'
-        + '<div class="bso-group"><span>O</span>'
-        + [0, 1].map(function (i) { return '<span class="bso-dot o' + (i < (p ? p.outs : 0) ? ' on' : '') + '"></span>'; }).join('') + '</div>';
-      // 베이스 다이아몬드
-      var bs = p ? p.bases : [false, false, false];
-      byId('liveDiamond').innerHTML = '<span class="ld-base b1' + (bs[0] ? ' on' : '') + '"></span><span class="ld-base b2' + (bs[1] ? ' on' : '') + '"></span><span class="ld-base b3' + (bs[2] ? ' on' : '') + '"></span><span class="ld-base b0"></span>';
+      var curInn = finished ? -1 : inn;
+      var h = '<div class="ls-wrap"><table class="ls-tbl"><thead><tr><th class="ls-teamh">팀</th>';
+      for (var i = 1; i <= maxInn; i++) h += '<th class="' + (i === curInn ? 'cur' : '') + '">' + i + '</th>';
+      h += '<th class="ls-rheh">R</th><th class="ls-rheh">H</th><th class="ls-rheh">E</th></tr></thead><tbody>';
+      ['away', 'home'].forEach(function (side) {
+        var arr = lines[side] || [];
+        var totR = side === 'away' ? awayScore : homeScore;
+        var totH = side === 'away' ? ah : hh;
+        var totE = side === 'away' ? ae : he;
+        h += '<tr class="ls-' + side + '"><td class="ls-teamcell"><i class="ls-dot" style="background:' + (side === 'away' ? sim.awayColor : sim.homeColor) + '"></i>' + esc(side === 'away' ? sim.awayName : sim.homeName) + '</td>';
+        for (i = 1; i <= maxInn; i++) {
+          var val = '';
+          if (i <= arr.length) val = arr[i - 1];
+          else if (finished && side === 'home' && i <= (lines.away || []).length) val = 'X';
+          else if (!finished && i < curInn) val = 0;
+          var isBat = (i === curInn) && ((side === 'away' && half === 'T') || (side === 'home' && half === 'B'));
+          h += '<td class="' + (i === curInn ? 'cur' : '') + (isBat ? ' bat' : '') + '">' + val + '</td>';
+        }
+        h += '<td class="ls-rhecell"><b>' + totR + '</b></td><td class="ls-rhecell">' + totH + '</td><td class="ls-rhecell">' + totE + '</td></tr>';
+      });
+      h += '</tbody></table></div>';
+      byId('liveStrip').innerHTML = h;
+
+      // ---- B / S / O LED ----
+      var b = lastP ? lastP.b : 0, s = lastP ? lastP.s : 0, o = lastP ? lastP.outs : 0;
+      function led(cls, lab, n, onN) {
+        var out = '<div class="bso-led ' + cls + '"><span class="led-lab">' + lab + '</span>';
+        for (var k = 0; k < n; k++) out += '<i class="led-dot' + (k < onN ? ' on' : '') + '"></i>';
+        return out + '</div>';
+      }
+      byId('liveBso').innerHTML = led('b', 'B', 3, b) + led('s', 'S', 2, s) + led('o', 'O', 2, Math.min(2, o));
+
+      // ---- 다이아몬드 주자 + 주자 이름 ----
+      var bs = lastP ? (lastP.bases || [false, false, false]) : [false, false, false];
+      var nmB = nameBases(shownN);
+      byId('liveDiamond').innerHTML = '<div class="ld-box">'
+        + '<span class="ld-base b2' + (bs[1] ? ' on' : '') + '"></span>'
+        + '<span class="ld-base b3' + (bs[2] ? ' on' : '') + '"></span>'
+        + '<span class="ld-base b1' + (bs[0] ? ' on' : '') + '"></span>'
+        + '<span class="ld-home"></span>'
+        + (bs[1] && nmB[1] ? '<span class="ld-nm n2">' + esc(shortName(nmB[1])) + '</span>' : '')
+        + (bs[2] && nmB[2] ? '<span class="ld-nm n3">' + esc(shortName(nmB[2])) + '</span>' : '')
+        + (bs[0] && nmB[0] ? '<span class="ld-nm n1">' + esc(shortName(nmB[0])) + '</span>' : '')
+        + '</div>';
+
+      // ---- 투수 vs 타자 매치업 스트립 ----
+      var mu = byId('liveMatchup');
+      if (lastP) {
+        var batBox = lastP.half === 'T' ? sim.box.away : sim.box.home;
+        var pitBox = lastP.half === 'T' ? sim.box.home : sim.box.away;
+        var batOvr = 0, pitOvr = 0;
+        (batBox.batters || []).forEach(function (x) { if (x.name === lastP.batter) batOvr = x.ovr || 0; });
+        (pitBox.pitchers || []).forEach(function (x) { if (x.name === lastP.pitcher) pitOvr = x.ovr || 0; });
+        var ab = 0, hitsToday = 0, pc = 0;
+        for (i = 0; i < shownN; i++) {
+          var q = plays[i]; if (!q) continue;
+          if (q.batter === lastP.batter) {
+            if (q.type !== 'BB' && q.type !== 'HBP') ab++;
+            if (q.type === 'H1' || q.type === 'H2' || q.type === 'H3' || q.type === 'HR') hitsToday++;
+          }
+          if (q.pitcher === lastP.pitcher) pc += pitchesInPlay(q);
+        }
+        mu.innerHTML = '<div class="mu-side pit"><div class="mu-line"><span class="mu-tag">투수</span><b class="mu-name">' + esc(lastP.pitcher || '-') + '</b></div><span class="mu-meta">' + pc + '구 · OVR ' + pitOvr + '</span></div>'
+          + '<div class="mu-vs">VS</div>'
+          + '<div class="mu-side bat"><div class="mu-line"><b class="mu-name">' + esc(lastP.batter || '-') + '</b><span class="mu-tag">타자</span></div><span class="mu-meta">오늘 ' + ab + '타수 ' + hitsToday + '안타 · OVR ' + batOvr + '</span></div>';
+      } else {
+        var homeP = (sim.box.home.pitchers || [])[0] || {}, awayB = (sim.box.away.batters || [])[0] || {};
+        mu.innerHTML = '<div class="mu-side pit"><div class="mu-line"><span class="mu-tag">투수</span><b class="mu-name">' + esc(homeP.name || '-') + '</b></div><span class="mu-meta">0구 · OVR ' + (homeP.ovr || 0) + '</span></div>'
+          + '<div class="mu-vs">VS</div>'
+          + '<div class="mu-side bat"><div class="mu-line"><b class="mu-name">' + esc(awayB.name || '-') + '</b><span class="mu-tag">타자</span></div><span class="mu-meta">오늘 0타수 0안타 · OVR ' + (awayB.ovr || 0) + '</span></div>';
+      }
     }
     function sumArr(a) { return a.reduce(function (x, y) { return x + y; }, 0); }
     function sumRange(n) { return 0; }
@@ -2814,6 +3159,17 @@
     if (act === 'open-help') { openPage('help'); return; }
     if (act === 'page-back') { closePage(); return; }
     if (act === 'page') { openPage(t.getAttribute('data-page')); return; }
+    if (act === 'open-scout') { openPage('scout'); return; }
+    if (act === 'open-league') { ui.league.sub = 'play'; openPage('league'); return; }
+    if (act === 'open-event') { openPage('event'); return; }
+    if (act === 'open-ach') { openPage('missions'); return; }
+    if (act === 'open-attend') { openPage('attend'); return; }
+    if (act === 'mgmt-sub') { ui.mgmt.sub = t.getAttribute('data-v'); render(); return; }
+    if (act === 'reset-save') {
+      openModal({ title: '⚠️ 게임 데이터 초기화', body: '<div class="notice warn">저장된 선수단·리그·자원이 모두 삭제되고 처음부터 다시 시작합니다. <b>되돌릴 수 없습니다.</b></div><div class="modal-foot"><button type="button" class="btn btn-outline" data-act="modal-close">취소</button><button type="button" class="btn btn-danger" data-act="reset-confirm">초기화</button></div>' });
+      return;
+    }
+    if (act === 'reset-confirm') { closeModal(); try { localStorage.removeItem(SAVE_KEY); } catch (e) {} location.reload(); return; }
     if (act === 'open-res') { openModal({ title: '💎 보유 재화', body: '<div class="res-grid">'
         + '<div class="res-cell"><small>포인트 (P)</small><b>' + fmtInt(save.res.pt) + '</b><span>훈련 레벨업 · 상점 · 국가대표 소집</span></div>'
         + '<div class="res-cell"><small>자금</small><b>' + fmtWon(save.res.cash) + '</b><span>스카우트 · 국가대표 소집</span></div>'
@@ -2917,7 +3273,7 @@
     if (act === 'toggle-myonely') { ui.league.myOnly = !ui.league.myOnly; render(); return; }
     if (act === 'play-next') { startMatchFlow(); return; }
     if (act === 'play-round') { playRoundInstant(); return; }
-    if (act === 'new-season' || act === 'new-season-modal') { closeModal(); startNewSeason(); ui.tab = 'home'; render(); toast('🔄 새 시즌 시작! ' + RANKS[save.league.rank].name, 2400); return; }
+    if (act === 'new-season' || act === 'new-season-modal') { closeModal(); if (ui.page) { ui.page = null; var prx = byId('pageRoot'); if (prx) { prx.hidden = true; prx.innerHTML = ''; } } startNewSeason(); ui.tab = 'home'; render(); toast('🔄 새 시즌 시작! ' + RANKS[save.league.rank].name, 2400); return; }
 
     // ---- 상점 / 출석 / 미션 / 국가대표 ----
     if (act === 'shop-buy') {
