@@ -1062,3 +1062,77 @@ b { font-weight: 800; }
 .pd-stage.locked .pd-stage-no { background: linear-gradient(180deg, #8d97ab, #5d6678); color: #10141d; }
 .pd-detail.locked .pd-stage.locked { opacity: 1; }
 .pd-stage-lock { display: inline-block; margin-top: 6px; padding: 3px 8px; border-radius: 9px; border: 1px solid rgba(255, 90, 100, .4); background: rgba(255, 90, 100, .1); color: #ffb1b8; font-size: 11px; font-weight: 800; }
+
+/* =====================================================================
+   v1.5.0 — 전체 플레이어 랭킹 (홈 🏆 랭킹 버튼 · 랭킹 모달 · 1~3위 일일 보너스)
+   ===================================================================== */
+.h2-rankbtn { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 0 12px; border-radius: 14px; border: 1.5px solid rgba(120, 170, 255, .7); background: linear-gradient(180deg, rgba(56, 120, 255, .36), rgba(12, 20, 36, .94)); color: #dbe9ff; font-size: 13px; font-weight: 900; letter-spacing: -0.02em; box-shadow: 0 4px 12px rgba(0, 0, 0, .35), inset 0 1px 0 rgba(255, 255, 255, .14); cursor: pointer; white-space: nowrap; }
+.h2-rankbtn:active { transform: scale(.97); }
+.h2-rank-ico { font-size: 15px; }
+
+.rank-modal { display: flex; flex-direction: column; gap: 8px; }
+.rank-modal .subtabs { margin-bottom: 0; }
+.rank-tabs .subtab { display: inline-flex; align-items: center; justify-content: center; gap: 4px; font-size: 12.5px; }
+.rank-lead { font-size: 11.5px; line-height: 1.5; color: var(--muted); padding: 0 2px; }
+.rank-lead .dim { color: var(--dim); }
+
+/* 1~3위 일일 보너스 배너 */
+.rank-bonus { border: 1px solid rgba(255, 184, 61, .45); background: linear-gradient(135deg, rgba(255, 184, 61, .14), rgba(120, 80, 255, .08)); border-radius: 14px; padding: 10px 11px; }
+.rank-bonus-head { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; margin-bottom: 7px; }
+.rank-bonus-head b { font-size: 13.5px; font-weight: 900; letter-spacing: -0.02em; color: #ffe6b3; }
+.rank-bonus-head span { font-size: 10px; font-weight: 800; color: var(--gold); background: rgba(255, 184, 61, .14); border: 1px solid rgba(255, 184, 61, .35); border-radius: 999px; padding: 1px 7px; white-space: nowrap; }
+.rank-bonus-row { display: flex; align-items: center; gap: 6px; font-size: 11.5px; line-height: 1.45; padding: 3px 0; }
+.rank-bonus-row + .rank-bonus-row { border-top: 1px dashed rgba(255, 255, 255, .07); }
+.rank-bonus-medal { font-size: 15px; line-height: 1; flex-shrink: 0; }
+.rank-bonus-row b { flex-shrink: 0; font-size: 11.5px; font-weight: 900; color: #fff; width: 26px; }
+.rank-bonus-prize { color: #ffe9c4; font-weight: 700; font-size: 11px; letter-spacing: -0.01em; }
+.rank-claim-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(255, 184, 61, .25); }
+.rank-claim-info { flex: 1; min-width: 0; font-size: 11px; font-weight: 700; color: var(--muted); line-height: 1.4; }
+.rank-claim-info.can { color: #9bf0c2; font-weight: 800; }
+.rank-claim-btn { flex-shrink: 0; white-space: nowrap; }
+.rank-claim-btn[disabled] { opacity: .42; cursor: not-allowed; box-shadow: none; }
+
+/* 안내 · 내 기록 카드 */
+.rank-notice { margin: 0; font-size: 11.5px; }
+.rank-notice code { font-size: 10.5px; background: rgba(255, 255, 255, .08); border-radius: 5px; padding: 1px 4px; }
+.rank-my { background: linear-gradient(180deg, rgba(22, 32, 52, .9), rgba(10, 16, 28, .92)); border: 1px solid var(--line2); border-radius: 14px; padding: 10px 11px; }
+.rank-my-head { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; margin-bottom: 8px; }
+.rank-my-head b { font-size: 12.5px; font-weight: 900; }
+.rank-my-id { font-size: 10px; font-weight: 700; color: var(--dim); }
+.rank-my-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+.rank-my-cell { background: rgba(255, 255, 255, .04); border: 1px solid var(--line); border-radius: 10px; padding: 7px 6px; text-align: center; min-width: 0; }
+.rank-my-cell small { display: block; font-size: 10px; font-weight: 700; color: var(--muted); white-space: nowrap; }
+.rank-my-cell b { display: block; font-size: 14px; font-weight: 900; letter-spacing: -0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rank-min { margin-top: 8px; }
+.rank-min-txt { font-size: 11px; font-weight: 700; color: var(--muted); }
+.rank-min-txt b { color: #ffe6b3; }
+.rank-min-bar { height: 6px; border-radius: 999px; background: rgba(255, 255, 255, .08); overflow: hidden; margin-top: 4px; }
+.rank-min-bar i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #4c9dff, #ffb83d); }
+.rank-my-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 9px; }
+.rank-my-rank { font-size: 11.5px; color: var(--muted); font-weight: 700; }
+.rank-my-rank b { font-size: 13px; color: var(--gold); font-weight: 900; }
+
+/* 순위표 */
+.rank-list-head { display: flex; justify-content: space-between; align-items: baseline; padding: 0 4px 2px; font-size: 10.5px; font-weight: 800; color: var(--dim); }
+.rank-list { display: flex; flex-direction: column; gap: 5px; }
+.rank-row { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 11px; background: rgba(255, 255, 255, .035); border: 1px solid var(--line); }
+.rank-row.top1 { background: linear-gradient(90deg, rgba(255, 196, 61, .18), rgba(255, 255, 255, .03)); border-color: rgba(255, 196, 61, .5); }
+.rank-row.top2 { background: linear-gradient(90deg, rgba(196, 208, 226, .15), rgba(255, 255, 255, .03)); border-color: rgba(196, 208, 226, .45); }
+.rank-row.top3 { background: linear-gradient(90deg, rgba(214, 143, 90, .16), rgba(255, 255, 255, .03)); border-color: rgba(214, 143, 90, .45); }
+.rank-row.me { box-shadow: inset 0 0 0 1.5px rgba(255, 184, 61, .8), 0 0 12px rgba(255, 184, 61, .18); }
+.rank-no { width: 28px; flex-shrink: 0; text-align: center; font-size: 13px; font-weight: 900; color: var(--muted); font-variant-numeric: tabular-nums; }
+.rank-row.top .rank-no { font-size: 17px; line-height: 1; }
+.rank-team { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
+.rank-team b { font-size: 12.5px; font-weight: 900; letter-spacing: -0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rank-team small { font-size: 9.5px; font-weight: 700; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rank-row.me .rank-team small { color: var(--gold); }
+.rank-val { flex-shrink: 0; text-align: right; font-size: 15px; font-weight: 900; color: var(--gold); letter-spacing: -0.02em; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.rank-val small { display: block; font-size: 9px; font-weight: 700; color: var(--muted); letter-spacing: 0; white-space: nowrap; }
+.rank-empty { text-align: center; font-size: 12px; line-height: 1.6; color: var(--muted); padding: 18px 10px; border: 1px dashed var(--line2); border-radius: 12px; }
+.rank-foot-note { text-align: center; font-size: 10px; color: var(--dim); padding-top: 2px; }
+
+@media (max-width: 380px) {
+  .h2-rankbtn { padding: 0 9px; font-size: 12px; }
+  .h2-couponbtn { padding: 0 10px; }
+}
+

@@ -1,8 +1,9 @@
 /* =====================================================================
-   KBO경영 - 더 레전드 — v1.4.2
+   KBO경영 - 더 레전드 — v1.5.0
    1982~2026 시즌별 카드 감독 시뮬레이션 (vanilla JS, no build step)
    데이터: data/teams.json, data/players.json
    저장: localStorage 'kbo_legend_save_v1'
+   랭킹: Supabase REST (설정은 supabase-config.js 한 곳)
    ===================================================================== */
 (function (global) {
   'use strict';
@@ -10,7 +11,7 @@
   /* ------------------------------------------------------------------
      1. 상수 / 확률표 / 비용표
      ------------------------------------------------------------------ */
-  var VERSION = 'v1.4.2';
+  var VERSION = 'v1.5.0';
   var SAVE_KEY = 'kbo_legend_save_v1';
 
   var STAR_COEF = [0.70, 0.78, 0.86, 0.93, 1.00];        // ★1~★5 능력치 계수
@@ -283,6 +284,18 @@
 
   // 패치노트
   var PATCH_NOTES = [
+    {
+      version: 'v1.5.0', date: '2026-12-31', title: '전체 플레이어 랭킹 — 팀 OVR · 통산 승률 · 1~3위 일일 보너스!',
+      items: [
+        '🏆 <b>홈 화면 🏆 랭킹 버튼 (신규)</b> — 홈 아래 <b>스카우트</b>·<b>🎟 쿠폰</b> 옆에 <b>🏆 랭킹</b> 버튼을 추가했습니다. 누르면 <b>전체 플레이어 랭킹</b> 모달이 열립니다. 하단 탭(선수관리 · 라인업 · 홈 · 상점 · 관리)은 그대로입니다.',
+        '🏆 <b>팀 OVR 랭킹</b> — 내 팀 <b>평균 OVR</b>(홈 화면의 평균 OVR과 같은 값 · 소수 1자리)이 높은 순서로 <b>상위 50명</b>을 보여 줍니다. 동점이면 먼저 기록한 감독이 위입니다.',
+        '📈 <b>통산 승률 랭킹</b> — <b>통산 10경기 이상</b> 완료한 감독만 등록됩니다(승률 = 승 ÷ (승+패) · 동률이면 경기 수가 많은 순). 10경기 미만이면 <b>현재 진행도(N / 10경기)</b>가 막대로 표시됩니다.',
+        '👤 <b>내 기록 카드 · 자동 갱신</b> — 모달 안에 내 구단 · 팀 OVR · 통산 전적 · 통산 승률과 <b>현재 순위</b>를 보여 주고, <b>🔄 내 기록 갱신</b> 버튼으로 즉시 다시 올릴 수 있습니다. 랭킹 모달을 열 때와 리그 경기를 마칠 때 내 기록이 자동으로 서버에 갱신됩니다(짧은 시간의 연속 요청은 묶어서 보냅니다).',
+        '🔒 <b>익명 ID만 전송</b> — 브라우저마다 <code>kbo_legend_player_id</code> 익명 ID(UUID) 하나를 만들어 그 행만 갱신합니다. <b>감독 이름·연락처 같은 개인정보는 서버로 보내지 않습니다</b> — 구단명 · 팀 OVR · 승/패/무/경기 수 · 승률만 저장됩니다.',
+        '🥇 <b>1~3위 일일 보너스</b> — <b>팀 OVR</b>과 <b>통산 승률</b> 각각 1~3위면 하루 1회 보너스를 받습니다(서울 날짜 기준 · 종목별 따로).<br>· 🥇 1위: <b>P 3,000 + ₩300만 + 스카우트권 1 + 강화카드 2</b><br>· 🥈 2위: <b>P 2,000 + ₩200만 + 훈련카드 2 + 강화카드 1</b><br>· 🥉 3위: <b>P 1,000 + ₩100만 + 훈련카드 1 + 강화카드 1</b><br>누른 순간 서버에서 순위를 한 번 더 확인한 뒤 지급하고, 1~3위가 아니거나 오늘 이미 받았으면 버튼이 잠깁니다.',
+        '🛠 <b>랭킹 서버 적용 안내</b> — 랭킹은 Supabase(<code>kbo_rankings</code> 테이블)에 기록됩니다. 아직 테이블이 없으면 앱이 멈추지 않고 <b>“랭킹 서버 테이블 적용 대기 중 — schema.sql 실행 후 바로 연동돼요”</b> 안내와 함께 내 기록 카드만 정상 표시됩니다. Supabase SQL Editor에서 <code>kbo-legend-notes/schema.sql</code>을 한 번 실행하면 바로 순위표가 열립니다.'
+      ]
+    },
     {
       version: 'v1.4.2', date: '2026-12-29', title: '상세 스탯 100 돌파 — 다중 겹침 게이지 바 (101~200 골드 · 201~300 마젠타 · 301+ 에메랄드)!',
       items: [
@@ -1524,6 +1537,7 @@
     accumulateMyStats(sim);
     if (lg.round >= lg.total) beginPostseason();
     saveGame();
+    rankSync();   // v1.5.0 — 리그 경기 후 내 랭킹 기록 자동 갱신 (15초 스로틀)
   }
 
   function applyGameToStandings(sim) {
@@ -1565,6 +1579,7 @@
     accumulateMyStats(sim);
     lg.results.push({ round: 'post', home: sim.homeId, away: sim.awayId, hs: sim.hs, as: sim.as, mine: true });
     saveGame();
+    rankSync();   // v1.5.0 — 포스트시즌 경기 후에도 랭킹 자동 갱신 (15초 스로틀)
   }
 
   /* ------------------------------------------------------------------
@@ -2308,6 +2323,482 @@
   }
 
   /* ------------------------------------------------------------------
+     11-B. 전체 플레이어 랭킹 (v1.5.0) — Supabase REST · 1~3위 일일 보너스
+     ------------------------------------------------------------------ */
+  // 서버 주소와 publishable 키는 supabase-config.js 한 곳에서만 읽는다.
+  // (다른 Supabase 프로젝트로 옮길 때 그 파일의 두 줄만 바꾸면 된다. secret 키는 절대 넣지 않는다.)
+  var RANK_TABLE = 'kbo_rankings';
+  var RANK_TOP_N = 50;
+  var RANK_MIN_GAMES = 10;
+  var RANK_PLAYER_KEY = 'kbo_legend_player_id';
+  var RANK_BONUS_KEY = 'kbo_legend_rank_bonus_v1';
+  var RANK_SYNC_THROTTLE_MS = 15000;
+  var RANK_CATS = {
+    ovr: { key: 'ovr', label: '팀 OVR', ico: '🏆' },
+    win: { key: 'win', label: '통산 승률', ico: '📈', minGames: RANK_MIN_GAMES }
+  };
+  // 1~3위 일일 보너스 — 종목(팀 OVR / 통산 승률)별 하루 1회 · 서울 날짜 기준
+  var RANK_BONUS = {
+    1: { medal: '🥇', reward: { pt: 3000, cash: 3000000, tk: 1, hc: 2 }, text: 'P 3,000 · ₩300만 · 스카우트권 1 · 강화카드 2' },
+    2: { medal: '🥈', reward: { pt: 2000, cash: 2000000, tc: 2, hc: 1 }, text: 'P 2,000 · ₩200만 · 훈련카드 2 · 강화카드 1' },
+    3: { medal: '🥉', reward: { pt: 1000, cash: 1000000, tc: 1, hc: 1 }, text: 'P 1,000 · ₩100만 · 훈련카드 1 · 강화카드 1' }
+  };
+  var RANK_MEDALS = { 1: '🥇', 2: '🥈', 3: '🥉' };
+  var memPlayerId = null;
+  var rankState = {
+    tab: 'ovr', rows: { ovr: null, win: null }, loading: { ovr: false, win: false },
+    missing: false, err: '', syncing: false, lastSyncAt: 0, lastSyncKind: '',
+    fetchedAt: 0, claimBusy: false
+  };
+
+  function rankConfig() {
+    var c = (typeof window !== 'undefined' && window.KBO_SUPABASE_CONFIG) ? window.KBO_SUPABASE_CONFIG : null;
+    if (!c || !c.supabaseUrl || !c.publishableKey) return null;
+    return { supabaseUrl: String(c.supabaseUrl), publishableKey: String(c.publishableKey) };
+  }
+
+  // 서울(Asia/Seoul) 날짜 YYYY-MM-DD — 일일 보너스 초기화 기준
+  function seoulDateStr(ts) {
+    var d = new Date((ts == null ? Date.now() : ts) + 9 * 3600 * 1000);
+    return d.getUTCFullYear() + '-' + ('0' + (d.getUTCMonth() + 1)).slice(-2) + '-' + ('0' + d.getUTCDate()).slice(-2);
+  }
+
+  // UUID v4 (crypto.randomUUID → getRandomValues → Math.random 폴백)
+  function uuidV4() {
+    try {
+      var cr = (typeof crypto !== 'undefined') ? crypto : null;
+      if (cr && typeof cr.randomUUID === 'function') return String(cr.randomUUID());
+      if (cr && typeof cr.getRandomValues === 'function') {
+        var b = new Uint8Array(16); cr.getRandomValues(b);
+        b[6] = (b[6] & 0x0f) | 0x40; b[8] = (b[8] & 0x3f) | 0x80;
+        var hx = '';
+        for (var i = 0; i < 16; i++) hx += ('0' + b[i].toString(16)).slice(-2);
+        return hx.slice(0, 8) + '-' + hx.slice(8, 12) + '-' + hx.slice(12, 16) + '-' + hx.slice(16, 20) + '-' + hx.slice(20, 32);
+      }
+    } catch (e) {}
+    var s = '';
+    for (var j = 0; j < 32; j++) s += Math.floor(Math.random() * 16).toString(16);
+    var v4 = ((parseInt(s.charAt(16), 16) & 0x3) | 0x8).toString(16);
+    return s.slice(0, 8) + '-' + s.slice(8, 12) + '-4' + s.slice(13, 16) + '-' + v4 + s.slice(17, 20) + '-' + s.slice(20, 32);
+  }
+
+  // 브라우저마다 하나뿐인 익명 player_id (localStorage kbo_legend_player_id)
+  function getPlayerId() {
+    try {
+      var v = localStorage.getItem(RANK_PLAYER_KEY);
+      if (v && /^[0-9a-fA-F-]{16,64}$/.test(String(v))) return String(v);
+      var id = uuidV4();
+      localStorage.setItem(RANK_PLAYER_KEY, id);
+      return id;
+    } catch (e) {}
+    if (!memPlayerId) memPlayerId = uuidV4();
+    return memPlayerId;
+  }
+
+  // 서버에 보낼 내 기록 — 실명·연락처 등 개인정보는 일절 보내지 않는다(익명 player_id + 구단/전적만)
+  function rankRecord() {
+    if (!save) return null;
+    var t = teamOf(save.teamId);
+    if (!t) return null;
+    var tp = teamPower();
+    var stt = save.stat || {};
+    var w = Math.max(0, Math.floor(Number(stt.wins) || 0));
+    var l = Math.max(0, Math.floor(Number(stt.losses) || 0));
+    var d = Math.max(0, Math.floor(Number(stt.draws) || 0));
+    var g = w + l + d;
+    var dec = w + l;   // 야구 승률 = 승 / (승 + 패)
+    var wr = dec > 0 ? Math.round((w / dec) * 10000) / 10000 : 0;
+    wr = clamp(wr, 0, 1);
+    var ovr = Math.round(clamp(tp.avg, 0, 300) * 10) / 10;
+    return {
+      player_id: getPlayerId(),
+      team_name: String(t.name).slice(0, 24),
+      club_code: String(save.teamId || ''),
+      team_ovr: ovr, wins: w, losses: l, draws: d, games: g, win_rate: wr,
+      updated_at: new Date().toISOString()
+    };
+  }
+
+  // Supabase REST 요청 (SDK 없이 fetch + apikey/publishable 키만 사용)
+  function rankRequest(method, query, body, prefer) {
+    var cfg = rankConfig();
+    if (!cfg) return Promise.resolve({ ok: false, kind: 'noconfig' });
+    if (typeof fetch !== 'function') return Promise.resolve({ ok: false, kind: 'neterr' });
+    var url = cfg.supabaseUrl.replace(/\/+$/, '') + '/rest/v1/' + RANK_TABLE + (query ? '?' + query : '');
+    var headers = { 'apikey': cfg.publishableKey, 'Authorization': 'Bearer ' + cfg.publishableKey, 'Accept': 'application/json' };
+    if (body != null) headers['Content-Type'] = 'application/json';
+    if (prefer) headers['Prefer'] = prefer;
+    var opts = { method: method, headers: headers };
+    if (body != null) opts.body = JSON.stringify(body);
+    return fetch(url, opts).then(function (res) {
+      var st = res.status;
+      return res.text().then(function (txt) {
+        var data = null;
+        try { data = txt ? JSON.parse(txt) : null; } catch (e) { data = null; }
+        if (res.ok) return { ok: true, status: st, data: data };
+        var code = data && (data.code || (data.error && data.error.code)) || '';
+        var msg = (data && (data.message || data.msg)) || '';
+        var kind = 'error';
+        if (st === 404 || code === 'PGRST205' || code === 'PGRST202' || code === '42P01' || /Could not find the table/i.test(txt || '')) kind = 'missing';
+        else if (st === 401 || st === 403 || code === '42501' || code === 'PGRST301') kind = 'denied';
+        return { ok: false, status: st, kind: kind, code: code, message: msg };
+      });
+    }).catch(function () { return { ok: false, kind: 'neterr' }; });
+  }
+
+  function rankErrText(kind) {
+    if (kind === 'missing') return '랭킹 서버 테이블 적용 대기 중 — schema.sql 실행 후 바로 연동돼요';
+    if (kind === 'noconfig') return '랭킹 서버 설정(supabase-config.js)이 없어 온라인 랭킹을 불러올 수 없어요';
+    if (kind === 'neterr') return '랭킹 서버에 연결하지 못했어요. 네트워크를 확인한 뒤 다시 시도해 주세요';
+    if (kind === 'denied') return '랭킹 서버 접근이 거부됐어요. schema.sql의 권한(GRANT·RLS) 설정을 확인해 주세요';
+    return '랭킹 서버 오류로 불러오지 못했어요. 잠시 후 다시 시도해 주세요';
+  }
+
+  // 내 기록 upsert — player_id 기준 merge-duplicates. force 없이 부르면 15초 스로틀로 요청 폭주를 막는다.
+  function rankSync(opts) {
+    opts = opts || {};
+    if (!save) return Promise.resolve({ ok: false, kind: 'nosave' });
+    if (!rankConfig()) return Promise.resolve({ ok: false, kind: 'noconfig' });
+    var now = Date.now();
+    if (!opts.force) {
+      if (rankState.syncing) return Promise.resolve({ ok: true, skipped: true, kind: 'busy' });
+      if (rankState.lastSyncAt && (now - rankState.lastSyncAt) < RANK_SYNC_THROTTLE_MS) return Promise.resolve({ ok: true, skipped: true, kind: 'throttle' });
+    }
+    var rec = rankRecord();
+    if (!rec) return Promise.resolve({ ok: false, kind: 'nosave' });
+    rankState.syncing = true;
+    rankState.lastSyncAt = now;
+    return rankRequest('POST', 'on_conflict=player_id', rec, 'resolution=merge-duplicates,return=minimal').then(function (r) {
+      rankState.syncing = false;
+      rankState.lastSyncKind = r.ok ? 'ok' : r.kind;
+      if (r.ok) rankState.lastSyncAt = Date.now(); else rankState.lastSyncAt = 0;
+      return r;
+    });
+  }
+
+  // 랭킹 상위 50 — 팀 OVR(team_ovr desc, updated_at asc) / 통산 승률(win_rate desc, games desc, updated_at asc · 10경기 이상)
+  function rankFetchTop(cat) {
+    cat = (cat === 'win') ? 'win' : 'ovr';
+    var order = cat === 'win' ? 'win_rate.desc,games.desc,updated_at.asc' : 'team_ovr.desc,updated_at.asc';
+    var q = 'select=player_id,team_name,club_code,team_ovr,wins,losses,draws,games,win_rate,updated_at&order=' + order + '&limit=' + RANK_TOP_N;
+    if (cat === 'win') q += '&games=gte.' + RANK_MIN_GAMES;
+    return rankRequest('GET', q, null, null).then(function (r) {
+      if (!r.ok) return r;
+      return { ok: true, rows: Array.isArray(r.data) ? r.data : [] };
+    });
+  }
+
+  function rankMyRank(cat) {
+    var rows = rankState.rows && rankState.rows[cat];
+    if (!rows || !rows.length) return 0;
+    var pid = getPlayerId();
+    for (var i = 0; i < rows.length; i++) if (rows[i] && rows[i].player_id === pid) return i + 1;
+    return 0;
+  }
+
+  function rankBonusState() {
+    try {
+      var raw = localStorage.getItem(RANK_BONUS_KEY);
+      var o = raw ? JSON.parse(raw) : null;
+      if (o && typeof o === 'object' && Object.prototype.toString.call(o) === '[object Object]') return o;
+    } catch (e) {}
+    return {};
+  }
+  function rankBonusClaimed(cat, dateStr) {
+    var st = rankBonusState(), cur = st[cat], today = dateStr || seoulDateStr();
+    if (!cur) return false;
+    if (typeof cur === 'string') return cur === today;
+    return cur.date === today;
+  }
+  function markRankBonusClaimed(cat, rank) {
+    var st = rankBonusState();
+    st[cat] = { date: seoulDateStr(), rank: rank, at: Date.now() };
+    try { localStorage.setItem(RANK_BONUS_KEY, JSON.stringify(st)); } catch (e) {}
+  }
+
+  function rankWinRateText(wr) {
+    var v = Math.max(0, Math.min(1, Number(wr) || 0));
+    var t = (Math.round(v * 1000) / 1000).toFixed(3);
+    return t.charAt(0) === '0' ? t.slice(1) : t;
+  }
+  function rankShortId(pid) {
+    var s = String(pid || '').replace(/-/g, '');
+    return s ? s.slice(-4) : '????';
+  }
+
+  // 보너스 받기 버튼 상태 — 서버 데이터로 1~3위가 확인되고 오늘 아직 안 받았을 때만 활성화
+  function rankClaimState(cat) {
+    if (rankState.missing) return { can: false, reason: 'missing', text: rankErrText('missing') };
+    if (rankState.loading[cat] || rankState.rows[cat] == null) {
+      if (rankState.err) return { can: false, reason: 'err', text: rankErrText('error') };
+      return { can: false, reason: 'loading', text: '순위 확인 중...' };
+    }
+    if (rankState.err) return { can: false, reason: 'err', text: rankErrText('error') };
+    if (rankBonusClaimed(cat)) {
+      var st = rankBonusState()[cat];
+      var rk = (st && st.rank) ? st.rank : 0;
+      return { can: false, reason: 'claimed', text: '오늘 보너스를 이미 받았어요 ✓' + (rk ? ' (' + rk + '위)' : '') };
+    }
+    var rank = rankMyRank(cat);
+    if (rank >= 1 && rank <= 3) return { can: true, reason: 'ok', text: '현재 ' + rank + '위 — 오늘 보너스를 받을 수 있어요!' };
+    var rec = rankRecord();
+    if (cat === 'win' && rec && rec.games < RANK_MIN_GAMES) {
+      return { can: false, reason: 'mingames', text: '통산 ' + RANK_MIN_GAMES + '경기 이상 완료 시 등록 (현재 ' + rec.games + '경기)' };
+    }
+    if (rank > 3) return { can: false, reason: 'notop3', text: '현재 ' + rank + '위 — 1~3위 진입 시 받을 수 있어요' };
+    return { can: false, reason: 'out', text: '상위 ' + RANK_TOP_N + '위 밖이에요 — 기록을 갱신하면 순위가 반영돼요' };
+  }
+
+  function rankBonusBannerHtml(cat) {
+    var cs = rankClaimState(cat);
+    var h = '<div class="rank-bonus">'
+      + '<div class="rank-bonus-head"><b>🏅 ' + esc(RANK_CATS[cat].label) + ' 1~3위 일일 보너스</b><span>하루 1회 · 종목별</span></div>';
+    for (var rk = 1; rk <= 3; rk++) {
+      h += '<div class="rank-bonus-row"><span class="rank-bonus-medal">' + RANK_BONUS[rk].medal + '</span><b>' + rk + '위</b><span class="rank-bonus-prize">' + esc(RANK_BONUS[rk].text) + '</span></div>';
+    }
+    h += '<div class="rank-claim-row"><div class="rank-claim-info' + (cs.can ? ' can' : '') + '">' + esc(cs.text) + '</div>'
+      + '<button type="button" class="btn btn-primary btn-sm rank-claim-btn" data-act="rank-claim"' + (cs.can && !rankState.claimBusy ? '' : ' disabled') + '>' + (rankState.claimBusy ? '확인 중...' : '보너스 받기') + '</button></div>';
+    h += '</div>';
+    return h;
+  }
+
+  function rankNoticeHtml() {
+    var h = '';
+    if (rankState.missing) {
+      h += '<div class="notice warn rank-notice">🛠 <b>랭킹 서버 테이블 적용 대기 중</b> — <code>schema.sql</code> 실행 후 바로 연동돼요.<br><span class="dim">Supabase SQL Editor에서 <code>kbo-legend-notes/schema.sql</code>을 한 번 실행하면 순위표가 바로 열립니다. 지금은 내 기록 카드만 표시돼요.</span></div>';
+    } else if (rankState.err) {
+      h += '<div class="notice warn rank-notice">⚠️ ' + esc(rankState.err) + '</div>';
+    }
+    return h;
+  }
+
+  function rankMyCardHtml(cat) {
+    var rec = rankRecord();
+    if (!rec) return '';
+    var t = teamOf(save.teamId);
+    var rank = rankMyRank(cat);
+    var rankTxt = rank ? (rank + '위') : ((rankState.loading[cat] || rankState.rows[cat] == null) ? '—' : (rankState.missing ? '—' : '순위권 밖'));
+    var h = '<div class="rank-my">'
+      + '<div class="rank-my-head"><b>👤 내 기록</b><span class="rank-my-id">익명 #' + esc(rankShortId(rec.player_id)) + '</span></div>'
+      + '<div class="rank-my-grid">'
+      + '<div class="rank-my-cell"><small>구단</small><b>' + esc(t ? t.name : rec.team_name) + '</b></div>'
+      + '<div class="rank-my-cell"><small>팀 OVR</small><b>' + rec.team_ovr.toFixed(1) + '</b></div>'
+      + '<div class="rank-my-cell"><small>통산 전적</small><b>' + rec.wins + '승 ' + rec.losses + '패' + (rec.draws ? ' ' + rec.draws + '무' : '') + '</b></div>'
+      + '<div class="rank-my-cell"><small>통산 승률</small><b>' + rankWinRateText(rec.win_rate) + '</b></div>'
+      + '</div>';
+    if (cat === 'win') {
+      var done = Math.min(rec.games, RANK_MIN_GAMES);
+      var pct = Math.round(done * 100 / RANK_MIN_GAMES);
+      h += '<div class="rank-min">'
+        + '<div class="rank-min-txt">' + (rec.games >= RANK_MIN_GAMES ? '✅ <b>통산 ' + RANK_MIN_GAMES + '경기 이상</b> 완료 — 랭킹에 등록돼요' : '⏳ <b>통산 ' + RANK_MIN_GAMES + '경기 이상</b> 완료 시 등록 (' + rec.games + ' / ' + RANK_MIN_GAMES + '경기)') + '</div>'
+        + '<div class="rank-min-bar"><i style="width:' + pct + '%"></i></div></div>';
+    }
+    h += '<div class="rank-my-foot"><span class="rank-my-rank">현재 순위 <b>' + esc(rankTxt) + '</b></span>'
+      + '<button type="button" class="btn btn-outline btn-sm" data-act="rank-sync"' + (rankState.loading[cat] ? ' disabled' : '') + '>🔄 내 기록 갱신</button></div>'
+      + '</div>';
+    return h;
+  }
+
+  function rankListHtml(cat) {
+    if (rankState.missing) return '<div class="rank-empty">랭킹 서버 테이블이 아직 없어서 순위를 표시할 수 없어요.<br>schema.sql 실행 후 이 화면을 다시 열면 바로 보여요!</div>';
+    var rows = rankState.rows[cat];
+    if (rankState.loading[cat] || rows == null) {
+      if (rankState.err) return '<div class="rank-empty">⚠️ ' + esc(rankState.err) + '</div>';
+      return '<div class="rank-empty">⏳ 순위를 불러오는 중...</div>';
+    }
+    if (!rows.length) {
+      return '<div class="rank-empty">아직 등록된 기록이 없어요.' + (cat === 'win' ? '<br>통산 ' + RANK_MIN_GAMES + '경기 이상 완료한 첫 번째 감독이 되어 보세요!' : '<br>첫 번째 감독이 되어 보세요!') + '</div>';
+    }
+    var pid = getPlayerId();
+    var h = '<div class="rank-list-head"><span>순위</span><span>' + (cat === 'win' ? '통산 승률 · 전적' : '팀 OVR') + '</span></div><div class="rank-list">';
+    rows.forEach(function (r, i) {
+      if (!r) return;
+      var rk = i + 1;
+      var me = r.player_id === pid;
+      var medal = RANK_MEDALS[rk];
+      var val = cat === 'win'
+        ? rankWinRateText(r.win_rate) + '<small>' + (Number(r.wins) || 0) + '승 ' + (Number(r.losses) || 0) + '패 · ' + (Number(r.games) || 0) + '경기</small>'
+        : (Number(r.team_ovr) || 0).toFixed(1) + '<small>팀 OVR</small>';
+      h += '<div class="rank-row' + (me ? ' me' : '') + (rk <= 3 ? ' top top' + rk : '') + '">'
+        + '<span class="rank-no">' + (medal || rk) + '</span>'
+        + '<div class="rank-team"><b>' + esc(r.team_name || '-') + '</b><small>익명 #' + esc(rankShortId(r.player_id)) + (me ? ' · 나' : '') + '</small></div>'
+        + '<div class="rank-val">' + val + '</div>'
+        + '</div>';
+    });
+    h += '</div><div class="rank-foot-note">상위 ' + RANK_TOP_N + '명 · ' + (cat === 'win' ? '통산 ' + RANK_MIN_GAMES + '경기 이상' : '모든 감독') + ' · 서버 실시간 기준</div>';
+    return h;
+  }
+
+  function rankingModalHtml() {
+    var cat = rankState.tab === 'win' ? 'win' : 'ovr';
+    var h = '<div id="rankModal" class="rank-modal">';
+    h += '<div class="subtabs rank-tabs">'
+      + '<button type="button" class="subtab' + (cat === 'ovr' ? ' on' : '') + '" data-act="rank-tab" data-v="ovr">🏆 팀 OVR</button>'
+      + '<button type="button" class="subtab' + (cat === 'win' ? ' on' : '') + '" data-act="rank-tab" data-v="win">📈 통산 승률</button>'
+      + '</div>';
+    h += '<div class="rank-lead">전체 감독이 함께 겨루는 실시간 랭킹! 브라우저마다 익명 ID 하나로 <b>내 팀 OVR</b>과 <b>통산 승률</b>이 자동 등록·갱신됩니다. <span class="dim">이름·연락처 같은 개인정보는 전송하지 않아요.</span></div>';
+    h += rankBonusBannerHtml(cat);
+    h += rankNoticeHtml();
+    h += rankMyCardHtml(cat);
+    h += rankListHtml(cat);
+    h += '<div class="modal-foot"><button type="button" class="btn btn-outline" data-act="modal-close">닫기</button></div>';
+    h += '</div>';
+    return h;
+  }
+
+  function refreshRankModal() {
+    var body = byId('modalBody');
+    if (!body) return;
+    if (String(body.innerHTML || '').indexOf('id="rankModal"') < 0) return;   // 다른 모달이 떠 있으면 건드리지 않는다
+    updateModal('🏆 전체 플레이어 랭킹', rankingModalHtml());
+  }
+
+  function openRankingModal() {
+    if (!save) return;
+    rankState.tab = rankState.tab === 'win' ? 'win' : 'ovr';
+    rankState.rows = { ovr: null, win: null };
+    rankState.loading = { ovr: false, win: false };
+    rankState.missing = false; rankState.err = ''; rankState.fetchedAt = 0; rankState.claimBusy = false;
+    openModal({ title: '🏆 전체 플레이어 랭킹', body: rankingModalHtml() });
+    rankRefresh(true);
+  }
+
+  // 현재 탭의 상위 50을 서버에서 읽어 rankState.rows[cat]에 채운다
+  function rankLoadInto(cat) {
+    return rankFetchTop(cat).then(function (r) {
+      if (r && r.ok) {
+        rankState.rows[cat] = r.rows || [];
+        rankState.fetchedAt = Date.now();
+        if (rankState.tab === cat) rankState.err = '';
+        return { ok: true, rows: rankState.rows[cat] };
+      }
+      var kind = (r && r.kind) || 'error';
+      if (kind === 'missing') rankState.missing = true;
+      else if (rankState.tab === cat) rankState.err = rankErrText(kind);
+      rankState.rows[cat] = null;
+      return { ok: false, kind: kind };
+    });
+  }
+
+  // 모달 열기/탭 전환/수동 갱신 — 내 기록을 먼저 upsert(force)한 뒤 상위 50을 읽는다
+  function rankRefresh(forceSync) {
+    if (!save) return Promise.resolve({ ok: false, kind: 'nosave' });
+    var cat = rankState.tab === 'win' ? 'win' : 'ovr';
+    rankState.err = ''; rankState.missing = false;
+    if (!rankConfig()) {
+      rankState.err = rankErrText('noconfig'); rankState.loading[cat] = false;
+      refreshRankModal();
+      return Promise.resolve({ ok: false, kind: 'noconfig' });
+    }
+    rankState.loading[cat] = true;
+    refreshRankModal();
+    return rankSync({ force: !!forceSync }).then(function (sr) {
+      if (sr && !sr.ok && sr.kind === 'missing') {
+        rankState.missing = true; rankState.rows[cat] = null; rankState.loading[cat] = false;
+        refreshRankModal();
+        return sr;
+      }
+      if (sr && !sr.ok && (sr.kind === 'neterr' || sr.kind === 'noconfig')) {
+        rankState.err = rankErrText(sr.kind); rankState.rows[cat] = null; rankState.loading[cat] = false;
+        refreshRankModal();
+        return sr;
+      }
+      return rankLoadInto(cat).then(function (lr) {
+        rankState.loading[cat] = false;
+        refreshRankModal();
+        return lr;
+      });
+    });
+  }
+
+  function setRankTab(cat) {
+    cat = (cat === 'win') ? 'win' : 'ovr';
+    if (rankState.tab === cat) return;
+    rankState.tab = cat;
+    rankState.err = '';
+    if (!rankState.missing && rankState.rows[cat] == null && !rankState.loading[cat]) {
+      if (!rankConfig()) { rankState.err = rankErrText('noconfig'); refreshRankModal(); return; }
+      rankState.loading[cat] = true;
+      refreshRankModal();
+      rankLoadInto(cat).then(function () { rankState.loading[cat] = false; refreshRankModal(); });
+    } else {
+      refreshRankModal();
+    }
+  }
+
+  function manualRankSync() {
+    if (!save) return Promise.resolve({ ok: false, kind: 'nosave' });
+    var cat = rankState.tab === 'win' ? 'win' : 'ovr';
+    rankState.err = ''; rankState.missing = false;
+    rankState.loading[cat] = true;
+    refreshRankModal();
+    return rankSync({ force: true }).then(function (sr) {
+      if (sr && !sr.ok && sr.kind === 'missing') {
+        rankState.missing = true; rankState.rows[cat] = null; rankState.loading[cat] = false;
+        refreshRankModal();
+        toast('🛠 ' + rankErrText('missing'), 2600);
+        return sr;
+      }
+      if (sr && !sr.ok && (sr.kind === 'neterr' || sr.kind === 'noconfig')) {
+        rankState.err = rankErrText(sr.kind); rankState.rows[cat] = null; rankState.loading[cat] = false;
+        refreshRankModal();
+        toast('⚠️ ' + rankErrText(sr.kind), 2600);
+        return sr;
+      }
+      return rankLoadInto(cat).then(function (lr) {
+        rankState.loading[cat] = false;
+        refreshRankModal();
+        if (lr && lr.ok) toast('🔄 내 기록을 랭킹 서버에 갱신했어요!');
+        else toast('⚠️ ' + (rankState.err || rankErrText(lr && lr.kind)), 2600);
+        return lr;
+      });
+    });
+  }
+
+  // 1~3위 일일 보너스 수령 — 누르는 순간 서버에서 순위를 다시 확인(실시간 데이터 기준)한 뒤 지급
+  function claimRankBonus() {
+    if (!save) return Promise.resolve({ ok: false, reason: 'nosave' });
+    if (rankState.claimBusy) return Promise.resolve({ ok: false, reason: 'busy' });
+    var cat = rankState.tab === 'win' ? 'win' : 'ovr';
+    if (rankState.missing) { toast('🛠 ' + rankErrText('missing'), 2600); return Promise.resolve({ ok: false, reason: 'missing' }); }
+    if (rankState.loading[cat]) return Promise.resolve({ ok: false, reason: 'loading' });
+    if (rankBonusClaimed(cat)) { refreshRankModal(); toast('오늘의 ' + RANK_CATS[cat].label + ' 보너스는 이미 받았어요.'); return Promise.resolve({ ok: false, reason: 'claimed' }); }
+    rankState.claimBusy = true;
+    refreshRankModal();
+    return rankFetchTop(cat).then(function (r) {
+      rankState.claimBusy = false;
+      if (!r || !r.ok) {
+        var kind = (r && r.kind) || 'error';
+        if (kind === 'missing') rankState.missing = true; else rankState.err = rankErrText(kind);
+        refreshRankModal();
+        toast('⚠️ ' + rankErrText(kind), 2600);
+        return { ok: false, reason: kind };
+      }
+      rankState.missing = false; rankState.err = '';
+      rankState.rows[cat] = r.rows || [];
+      var rank = rankMyRank(cat);
+      if (rank < 1 || rank > 3) {
+        refreshRankModal();
+        toast('현재 ' + RANK_CATS[cat].label + ' ' + (rank ? rank + '위' : '순위권 밖') + ' — 1~3위만 보너스를 받을 수 있어요.', 2400);
+        return { ok: false, reason: 'notop3', rank: rank };
+      }
+      if (rankBonusClaimed(cat)) {
+        refreshRankModal();
+        toast('오늘의 ' + RANK_CATS[cat].label + ' 보너스는 이미 받았어요.');
+        return { ok: false, reason: 'claimed', rank: rank };
+      }
+      var b = RANK_BONUS[rank];
+      applyReward(b.reward);
+      markRankBonusClaimed(cat, rank);
+      saveGame();
+      updateHeader();
+      refreshRankModal();
+      toast('🏅 ' + RANK_CATS[cat].label + ' ' + rank + '위 보너스 획득! ' + b.text, 3200);
+      return { ok: true, rank: rank, reward: b.reward };
+    });
+  }
+
+  /* ------------------------------------------------------------------
      12. UI 헬퍼 (toast, modal, page)
      ------------------------------------------------------------------ */
   function toast(msg, ms) {
@@ -2748,6 +3239,7 @@
     h += '<div class="h2-bottom">'
       + '<div class="h2-btm-row">'
       + '<button type="button" class="h2-scoutbtn" data-act="open-scout"><span class="h2-scout-ico">🎯</span><span>스카우트</span></button>'
+      + '<button type="button" class="h2-rankbtn" data-act="open-ranking" aria-label="전체 플레이어 랭킹"><span class="h2-rank-ico">🏆</span><span>랭킹</span></button>'
       + '<button type="button" class="h2-couponbtn" data-act="open-coupon" aria-label="쿠폰 코드 입력"><span class="h2-coupon-ico">🎟</span><span>쿠폰</span></button>'
       + '</div>'
       + '<button type="button" class="h2-playbtn" data-act="open-play"><span class="h2-play-main">플레이</span><span class="h2-play-sub">' + esc(nextMatchLabel(lg)) + '</span></button>'
@@ -4701,6 +5193,11 @@
     if (act === 'page') { openPage(t.getAttribute('data-page')); return; }
     if (act === 'open-scout') { openPage('scout'); return; }
     if (act === 'open-coupon') { openCouponModal(); return; }
+    // v1.5.0 — 전체 플레이어 랭킹
+    if (act === 'open-ranking') { openRankingModal(); return; }
+    if (act === 'rank-tab') { setRankTab(t.getAttribute('data-v')); return; }
+    if (act === 'rank-sync') { manualRankSync(); return; }
+    if (act === 'rank-claim') { claimRankBonus(); return; }
     if (act === 'coupon-redeem') { submitCoupon(); return; }
     if (act === 'open-league') { ui.league.sub = 'play'; openPage('league'); return; }
     // v1.4.0 — 홈 플레이 버튼 → 플레이 모드 선택 모달(리그 경기 / 잠재력 배지)
@@ -5034,6 +5531,7 @@
     }
     if (lg.round >= lg.total) beginPostseason();
     saveGame();
+    rankSync();   // v1.5.0 — 라운드 일괄 진행 후에도 랭킹 자동 갱신 (15초 스로틀)
     render();
   }
 
@@ -5134,7 +5632,16 @@
     playModeModalHtml: playModeModalHtml, openPlayModal: openPlayModal, viewHome: viewHome,
     // v1.4.2 검증용 — 다중 겹침 스탯 게이지 바
     statBarHtml: statBarHtml, statTierOf: statTierOf, statTierTag: statTierTag, statTierCls: statTierCls,
-    growStatPreview: growStatPreview, renderCardModal: renderCardModal
+    growStatPreview: growStatPreview, renderCardModal: renderCardModal,
+    // v1.5.0 검증용 — 전체 플레이어 랭킹 · 1~3위 일일 보너스
+    rankConfig: rankConfig, rankRecord: rankRecord, rankUuid: uuidV4, rankPlayerId: getPlayerId,
+    seoulDateStr: seoulDateStr, rankState: function () { return rankState; },
+    rankFetchTop: rankFetchTop, rankSync: rankSync, rankRefresh: rankRefresh, rankLoadInto: rankLoadInto,
+    rankMyRank: rankMyRank, rankBonus: function () { return RANK_BONUS; }, rankCats: function () { return RANK_CATS; },
+    rankBonusClaimed: rankBonusClaimed, rankClaimState: rankClaimState, rankErrText: rankErrText,
+    openRankingModal: openRankingModal, rankingModalHtml: rankingModalHtml, refreshRankModal: refreshRankModal,
+    setRankTab: setRankTab, manualRankSync: manualRankSync, claimRankBonus: claimRankBonus,
+    rankWinRateText: rankWinRateText
   };
 
 })(window);
