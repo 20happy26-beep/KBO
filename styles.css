@@ -402,6 +402,32 @@ b { font-weight: 800; }
 .slot .s-ovr { font-size: 15px; font-weight: 900; color: var(--gold); }
 .slot .s-x { width: 24px; height: 24px; border-radius: 50%; border: 1px solid var(--line2); background: rgba(255, 255, 255, .05); font-size: 11px; color: var(--muted); cursor: pointer; flex-shrink: 0; }
 .slot.empty-slot .s-name { color: var(--dim); font-weight: 600; }
+/* ---------- v1.6.0 타순 설정 (1~9번) ---------- */
+.slot.bat-slot { display: block; padding: 7px 8px 6px; }
+.bat-slot .bat-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.bat-slot .bat-top .s-tag { width: 42px; flex-shrink: 0; text-align: center; }
+.bat-slot .bat-top .s-tag b { display: block; font-size: 13px; font-weight: 900; color: var(--gold); line-height: 1.15; }
+.bat-slot .bat-top .s-tag small { font-size: 9.5px; color: var(--muted); white-space: nowrap; }
+.bat-slot .bat-bot { display: flex; align-items: center; gap: 6px; margin-top: 6px; padding-left: 2px; }
+.bat-slot .bat-stats { flex: 1; min-width: 0; font-size: 10px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -.02em; }
+.bat-slot .bat-stats.dim { color: var(--dim); }
+.bat-slot .bat-ctl { display: flex; gap: 4px; flex-shrink: 0; }
+.bat-slot .bat-ctl button { min-width: 32px; height: 32px; padding: 0 3px; border-radius: 9px; border: 1px solid var(--line2); background: rgba(255, 255, 255, .07); color: var(--text); font-size: 13px; font-weight: 800; line-height: 1; cursor: pointer; touch-action: manipulation; }
+.bat-slot .bat-ctl button:active { transform: scale(.94); }
+.bat-slot .bat-ctl button:disabled { opacity: .25; cursor: default; }
+.bat-slot .bat-ctl button.ord-swap { color: var(--gold); border-color: rgba(255, 184, 61, .5); background: rgba(255, 184, 61, .10); }
+.bat-slot .bat-ctl button.ord-swap.on { background: var(--gold); color: #141a26; border-color: var(--gold); }
+.bat-slot.swap-on { border-color: rgba(255, 184, 61, .45); }
+.bat-slot.swap-src { border-color: var(--gold); background: rgba(255, 184, 61, .16); box-shadow: 0 0 0 2px rgba(255, 184, 61, .45) inset; }
+.bat-swap-hint { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 8px; padding: 8px 10px; border-radius: 10px; background: rgba(255, 184, 61, .14); border: 1px solid rgba(255, 184, 61, .45); color: var(--gold); font-size: 12px; font-weight: 700; }
+.bat-swap-hint button { flex-shrink: 0; height: 28px; padding: 0 10px; border-radius: 8px; border: 1px solid rgba(255, 184, 61, .55); background: rgba(0, 0, 0, .25); color: var(--gold); font-size: 11.5px; font-weight: 800; cursor: pointer; }
+.lineup-tip { margin-top: 8px; line-height: 1.5; }
+.btn.on { background: rgba(255, 184, 61, .18); border-color: var(--gold); color: var(--gold); }
+@media (max-width: 360px) {
+  .bat-slot .bat-ctl button { min-width: 29px; height: 30px; font-size: 12px; }
+  .bat-slot .bat-top .s-tag { width: 38px; }
+  .bat-slot .bat-stats { font-size: 9.5px; letter-spacing: -.03em; }
+}
 
 /* ---------- scout ---------- */
 .scout-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }

@@ -1,5 +1,5 @@
 /* =====================================================================
-   KBO경영 - 더 레전드 — v1.5.0
+   KBO경영 - 더 레전드 — v1.6.0
    1982~2026 시즌별 카드 감독 시뮬레이션 (vanilla JS, no build step)
    데이터: data/teams.json, data/players.json
    저장: localStorage 'kbo_legend_save_v1'
@@ -11,7 +11,7 @@
   /* ------------------------------------------------------------------
      1. 상수 / 확률표 / 비용표
      ------------------------------------------------------------------ */
-  var VERSION = 'v1.5.0';
+  var VERSION = 'v1.6.0';
   var SAVE_KEY = 'kbo_legend_save_v1';
 
   var STAR_COEF = [0.70, 0.78, 0.86, 0.93, 1.00];        // ★1~★5 능력치 계수
@@ -284,6 +284,18 @@
 
   // 패치노트
   var PATCH_NOTES = [
+    {
+      version: 'v1.6.0', date: '2027-01-01', title: '타순 설정(1~9번) — 내 마음대로 1~9번 타순을 짜서 경기에 그대로!',
+      items: [
+        '⚾ <b>타순 설정 (1~9번)</b> — 라인업 탭의 타자 줄에 <b>1번~9번 타순 배지</b>가 붙고, 이제 <b>①번 타자부터 ⑨번 타자까지 순서를 자유롭게 바꿀 수 있습니다.</b> 포지션은 선수 카드의 원래 포지션 그대로 표시됩니다(타순과 포지션 분리).',
+        '▲▼ <b>한 번 누르면 바로 이동</b> — 각 타자 줄 오른쪽 <b>▲</b>·<b>▼</b> 버튼으로 위아래 타순과 <b>한 번에 1칸씩 맞바꿉니다.</b> 1번은 ▲ 비활성, 9번은 ▼ 비활성.',
+        '↕ <b>탭-스왑</b> — 줄의 <b>↕</b> 버튼을 누르면 그 줄이 <b>골드로 강조</b>되고 “N번 ↔ 바꿀 타순을 누르세요” 안내가 뜹니다. 이어서 다른 타자 줄의 ↕(또는 상단 <b>↕ 타순 교체 모드</b>에서 줄 자체)를 누르면 <b>두 타순이 맞바뀝니다.</b> 다시 누르거나 취소를 누르면 해제.',
+        '🧠 <b>추천 타순</b> — 버튼 한 번으로 지금 배치된 타자 9명을 <b>1~2번 테이블세터(컨택·선구·주루) → 3~5번 클린업(파워·클러치·컨택) → 6~9번 나머지 OVR 순</b>으로 자동 정렬합니다.',
+        '🔄 <b>교체·자동 편성도 타순 유지</b> — 카드를 다른 타순에 넣으면 원래 그 자리 선수와 <b>맞바뀌어</b> 빈칸·중복 없이 1~9번이 유지됩니다. <b>⚡ 자동 편성</b>은 OVR 상위 타자 9명을 채운 뒤 추천 타순으로 정렬합니다.',
+        '📺 <b>경기 시뮬레이션 반영</b> — 리그 경기 · 잠재력 배지 던전 · 우승 레전드 승부 모두 <b>내가 정한 1→2→3→…→9→1번 순서</b> 그대로 타석에 들어섭니다. 탑뷰 중계 <b>매치업 스트립</b>에 “N번 타자”가 표시되고, <b>박스스코어</b>에도 타순 열이 추가됩니다.',
+        '🔁 <b>기존 저장 자동 호환</b> — v1.5.0 저장은 지금 순서를 그대로 1~9번 타순으로 이어서 사용합니다(카드·자원·랭킹 손실 없음).'
+      ]
+    },
     {
       version: 'v1.5.0', date: '2026-12-31', title: '전체 플레이어 랭킹 — 팀 OVR · 통산 승률 · 1~3위 일일 보너스!',
       items: [
@@ -614,7 +626,7 @@
      4. 저장
      ------------------------------------------------------------------ */
   var save = null;
-  var ui = { tab: 'home', roster: { role: 'all', type: 'all', team: 'all', view: 'hub', mode: null, sort: 'ovr', uid: null }, league: { sub: 'stand', myOnly: false }, dex: { type: 'all', team: 'all', year: 'all', star: 'all', limit: 120 }, mgmt: { sub: 'dex' }, shop: { sub: 'normal' }, call: { tab: 'national' }, ach: { tab: 'exp' }, potDungeon: { type: null }, modal: null, page: null, ob: { step: 1, manager: '', teamId: null, rep: null } };
+  var ui = { tab: 'home', roster: { role: 'all', type: 'all', team: 'all', view: 'hub', mode: null, sort: 'ovr', uid: null }, league: { sub: 'stand', myOnly: false }, dex: { type: 'all', team: 'all', year: 'all', star: 'all', limit: 120 }, mgmt: { sub: 'dex' }, shop: { sub: 'normal' }, call: { tab: 'national' }, ach: { tab: 'exp' }, potDungeon: { type: null }, lineupSwapFrom: null, lineupSwapMode: false, modal: null, page: null, ob: { step: 1, manager: '', teamId: null, rep: null } };
 
   function defaultPotBadges() { return { A: [0, 0, 0, 0], B: [0, 0, 0, 0], C: [0, 0, 0, 0], D: [0, 0, 0, 0], E: [0, 0, 0, 0] }; }
   function normalizePotBadges(pb) {
@@ -724,6 +736,9 @@
       // clean lineup references
       var uids = {}; for (var i = 0; i < s.roster.length; i++) uids[s.roster[i].uid] = 1;
       s.lineup.batters = s.lineup.batters.map(function (u) { return u && uids[u] ? u : null; });
+      // v1.6.0 — 타순(1~9번) = batters 배열 순서. 같은 카드가 두 타순에 중복되지 않게 정리(기존 저장 손실 없음)
+      var seenBat = {};
+      s.lineup.batters = s.lineup.batters.map(function (u) { if (!u) return null; if (seenBat[u]) return null; seenBat[u] = 1; return u; });
       s.lineup.sp = s.lineup.sp.map(function (u) { return u && uids[u] ? u : null; });
       s.lineup.rp = s.lineup.rp.map(function (u) { return u && uids[u] ? u : null; });
       s.attend = s.attend || { last: '', streak: 0, day: 0 };
@@ -882,27 +897,12 @@
 
   function autoLineup() {
     var used = {};
-    function bestFor(slotPos, role) {
-      var best = null, bestScore = -1;
-      save.roster.forEach(function (c) {
-        if (used[c.uid]) return;
-        var src = srcOf(c); if (!src) return;
-        if (src.role !== role) return;
-        if (role === 'B' && src.pos === 'DH') return; // DH는 마지막에
-        var score = cardOvr(c) + (src.pos === slotPos ? 12 : 0);
-        if (src.year === 2026) score += 1;
-        if (score > bestScore) { bestScore = score; best = c; }
-      });
-      return best;
-    }
-    // 타자 9 (포지션 우선 매칭)
-    var batSlots = POS_ORDER;
+    // v1.6.0 — 타순 설정 분리: 타자 9명은 OVR 상위 9명으로 채운 뒤 추천 타순으로 정렬
+    var batCands = [];
+    save.roster.forEach(function (c) { var s = srcOf(c); if (s && s.role === 'B') batCands.push(c); });
+    batCands.sort(function (a, b) { return (cardOvr(b) - cardOvr(a)) || ((srcOf(b).year === 2026 ? 1 : 0) - (srcOf(a).year === 2026 ? 1 : 0)); });
     for (var i = 0; i < 9; i++) {
-      var pickC = bestFor(batSlots[i], 'B');
-      if (!pickC) {
-        // 아무 타자나
-        save.roster.forEach(function (c) { var s = srcOf(c); if (s && s.role === 'B' && !used[c.uid] && (!pickC || cardOvr(c) > cardOvr(pickC))) pickC = c; });
-      }
+      var pickC = batCands[i] || null;
       save.lineup.batters[i] = pickC ? pickC.uid : null;
       if (pickC) used[pickC.uid] = 1;
     }
@@ -918,8 +918,92 @@
       save.roster.forEach(function (c) { var s = srcOf(c); if (!s || s.role !== 'P' || used[c.uid]) return; var sc = cardOvr(c) + (s.pos === 'RP' ? 8 : 0); if (sc > br) { br = sc; bestR = c; } });
       save.lineup.rp[i] = bestR ? bestR.uid : null; if (bestR) used[bestR.uid] = 1;
     }
+    recommendBattingOrder();   // v1.6.0 — 자동 편성 후 추천 타순(1~9번)으로 정렬
     save.stat.autoLineup = (save.stat.autoLineup || 0) + 1;
     saveGame();
+  }
+
+  /* ------------------------------------------------------------------
+     6-B. v1.6.0 타순 설정 (1~9번) — batters 배열 순서가 곧 타순
+     ------------------------------------------------------------------ */
+  // 두 타순 자리(a, b)를 맞바꾼다. 빈 자리도 그대로 옮겨져 1~9번 9칸은 항상 유지.
+  function swapBatSlots(a, b) {
+    if (!save || !save.lineup || !save.lineup.batters) return false;
+    a = Number(a); b = Number(b);
+    if (a === b || a < 0 || a > 8 || b < 0 || b > 8) return false;
+    var arr = save.lineup.batters;
+    var t = arr[a]; arr[a] = arr[b]; arr[b] = t;
+    saveGame();
+    return true;
+  }
+  function moveBatSlot(idx, dir) {
+    idx = Number(idx);
+    return swapBatSlots(idx, idx + (dir < 0 ? -1 : 1));
+  }
+  // 탭-스왑: 첫 탭 → 강조(swapFrom), 두 번째 탭 → 맞바꾸기, 같은 줄 다시 탭 → 취소
+  function batSwapTap(idx) {
+    idx = Number(idx);
+    if (idx < 0 || idx > 8) return { ok: false };
+    if (ui.lineupSwapFrom == null) {
+      ui.lineupSwapFrom = idx; render();
+      return { ok: true, picked: idx };
+    }
+    if (ui.lineupSwapFrom === idx) {
+      ui.lineupSwapFrom = null; render();
+      return { ok: true, cancelled: true };
+    }
+    var a = ui.lineupSwapFrom; ui.lineupSwapFrom = null;
+    var moved = swapBatSlots(a, idx);
+    render();
+    return { ok: moved, swapped: [a, idx] };
+  }
+  function cancelBatSwap() { ui.lineupSwapFrom = null; ui.lineupSwapMode = false; render(); }
+  // 🧠 추천 타순 — 1~2번 테이블세터 · 3~5번 클린업 · 6~9번 나머지 OVR 순
+  function recommendBattingOrder() {
+    if (!save || !save.lineup) return { ok: false, msg: '라인업 없음' };
+    var arr = save.lineup.batters;
+    var items = [];
+    for (var i = 0; i < 9; i++) {
+      var c = arr[i] && findCard(arr[i]);
+      if (!c) continue;
+      var src = srcOf(c); if (!src || src.role !== 'B') continue;
+      var k = cardCalc(c);
+      items.push({ idx: i, c: c, ovr: k.ovr, con: k.final.con, pwr: k.final.pwr, eye: k.final.eye, spd: k.final.spd, clu: k.final.clu });
+    }
+    if (!items.length) return { ok: false, msg: '배치된 타자가 없습니다.' };
+    var slots = [null, null, null, null, null, null, null, null, null];
+    var remain = items.slice();
+    function bestIx(list, fn) {
+      var bi = 0, bv = -Infinity;
+      for (var j = 0; j < list.length; j++) {
+        var v = fn(list[j]);
+        if (v > bv + 1e-9) { bv = v; bi = j; }   // 동점이면 먼저 배치된 순서 유지
+      }
+      return bi;
+    }
+    function take(slot, fn) {
+      if (!remain.length) return;
+      var ix = bestIx(remain, fn);
+      slots[slot] = remain[ix];
+      remain.splice(ix, 1);
+    }
+    var cleanup = function (x) { return x.pwr * 0.55 + x.clu * 0.25 + x.con * 0.20; };   // 4번
+    var overall = function (x) { return x.con * 0.40 + x.pwr * 0.30 + x.clu * 0.30; };   // 3번
+    var five = function (x) { return x.pwr * 0.45 + x.clu * 0.20 + x.con * 0.35; };      // 5번
+    var leadoff = function (x) { return x.con * 0.35 + x.eye * 0.30 + x.spd * 0.35; };   // 1번
+    var two = function (x) { return x.con * 0.45 + x.eye * 0.20 + x.spd * 0.25 + x.clu * 0.10; }; // 2번
+    take(3, cleanup);   // 4번 클린업
+    take(2, overall);   // 3번
+    take(4, five);      // 5번
+    take(0, leadoff);   // 1번 테이블세터
+    take(1, two);       // 2번 테이블세터
+    remain.sort(function (a, b) { return (b.ovr - a.ovr) || (a.idx - b.idx); });
+    for (var sl = 5; sl < 9; sl++) { if (remain.length) slots[sl] = remain.shift(); }
+    var out = [null, null, null, null, null, null, null, null, null];
+    for (var q = 0; q < 9; q++) if (slots[q]) out[q] = slots[q].c.uid;
+    save.lineup.batters = out;
+    saveGame();
+    return { ok: true, order: out.slice(), names: out.map(function (u) { var cc = u && findCard(u); return cc ? srcOf(cc).name : null; }) };
   }
 
   /* ------------------------------------------------------------------
@@ -1000,8 +1084,9 @@
     var out = { batters: [], sp: [], rp: [] };
     save.lineup.batters.forEach(function (u, i) {
       var c = u && findCard(u);
-      if (c) { var k = cardCalc(c); out.batters.push({ name: srcOf(c).name, pos: srcOf(c).pos, slot: POS_ORDER[i], ovr: k.ovr }); }
-      else out.batters.push({ name: '—', pos: POS_ORDER[i], slot: POS_ORDER[i], ovr: 45 });
+      // v1.6.0 — 배열 순서(i)가 곧 타순(1~9번). 포지션은 카드의 원래 포지션.
+      if (c) { var k = cardCalc(c); out.batters.push({ name: srcOf(c).name, pos: srcOf(c).pos, order: i + 1, slot: (i + 1) + '번', ovr: k.ovr }); }
+      else out.batters.push({ name: '—', pos: '—', order: i + 1, slot: (i + 1) + '번', ovr: 45 });
     });
     save.lineup.sp.forEach(function (u) { var c = u && findCard(u); out.sp.push({ name: c ? srcOf(c).name : '—', pos: 'SP', ovr: c ? cardCalc(c).ovr : 45 }); });
     save.lineup.rp.forEach(function (u) { var c = u && findCard(u); out.rp.push({ name: c ? srcOf(c).name : '—', pos: 'RP', ovr: c ? cardCalc(c).ovr : 45 }); });
@@ -1019,7 +1104,7 @@
     while (rp.length < 2) rp.push({ name: '선수', pos: 'RP', ovr: 55 });
     var scale = 1; // AI power handled separately
     return {
-      batters: bs.map(function (c, i) { return { name: c.name, pos: c.pos, slot: POS_ORDER[i], ovr: c.ovr }; }),
+      batters: bs.map(function (c, i) { return { name: c.name, pos: c.pos, order: i + 1, slot: (i + 1) + '번', ovr: c.ovr }; }),
       sp: sp.slice(0, 5).map(function (c) { return { name: c.name, pos: 'SP', ovr: c.ovr }; }),
       rp: rp.slice(0, 2).map(function (c) { return { name: c.name, pos: 'RP', ovr: c.ovr }; })
     };
@@ -1041,7 +1126,7 @@
     function makeBox(players, teamId, pow) {
       return {
         teamId: teamId, name: teamShort(teamId),
-        batters: players.batters.map(function (p, i) { return { idx: i, name: p.name, pos: p.pos, ovr: p.ovr || 0, ab: 0, r: 0, h: 0, hr: 0, rbi: 0, bb: 0, so: 0 }; }),
+        batters: players.batters.map(function (p, i) { return { idx: i, order: p.order || (i + 1), name: p.name, pos: p.pos, ovr: p.ovr || 0, ab: 0, r: 0, h: 0, hr: 0, rbi: 0, bb: 0, so: 0 }; }),
         pitchers: [
           { name: players.sp[0] ? players.sp[0].name : '선발', ovr: players.sp[0] ? (players.sp[0].ovr || 0) : 0, ip: 0, h: 0, r: 0, er: 0, bb: 0, so: 0, role: 'SP' },
           { name: players.rp[1] ? players.rp[1].name : (players.rp[0] ? players.rp[0].name : '마무리'), ovr: players.rp[1] ? (players.rp[1].ovr || 0) : (players.rp[0] ? (players.rp[0].ovr || 0) : 0), ip: 0, h: 0, r: 0, er: 0, bb: 0, so: 0, role: 'RP' }
@@ -1211,7 +1296,7 @@
         if (type === 'H1' || type === 'H2' || type === 'H3' || type === 'HR') curPitcher().h += 1;
         if (type === 'BB') curPitcher().bb += 1;
 
-        var p = pushPlay(type, text, { runs: runs, moves: moves, batter: bat.name, pitcher: pit.name, hitPos: hitPos });
+        var p = pushPlay(type, text, { runs: runs, moves: moves, batter: bat.name, batterOrder: bat.order || (bi + 1), batterPos: bat.pos, pitcher: pit.name, hitPos: hitPos });
         batterIdx[st.half] = (bi + 1) % 9;
       }
       return runsThisInning = (st.half === 'T' ? awayScore : homeScore) - (st.half === 'T' ? (lines.away.length ? lines.away.reduce(function (a, b) { return a + b; }, 0) : 0) : (lines.home.length ? lines.home.reduce(function (a, b) { return a + b; }, 0) : 0));
@@ -2213,7 +2298,7 @@
   }
   function eventTierLineup(tierIdx) {
     var t = EVENT_TIERS[tierIdx];
-    var batters = t.batters.map(function (b, i) { return { name: b[0], pos: b[1], slot: POS_ORDER[i], ovr: t.ovr + TIER_OFF_BAT[i] }; });
+    var batters = t.batters.map(function (b, i) { return { name: b[0], pos: b[1], order: i + 1, slot: (i + 1) + '번', ovr: t.ovr + TIER_OFF_BAT[i] }; });
     var sp = t.sp.map(function (n, i) { return { name: n, pos: 'SP', ovr: t.ovr + TIER_OFF_SP[i] }; });
     var rp = t.rp.map(function (n, i) { return { name: n, pos: 'RP', ovr: t.ovr + TIER_OFF_RP[i] }; });
     return { batters: batters, sp: sp, rp: rp };
@@ -3762,13 +3847,15 @@
       body += '</div>';
     } else if (cdState.tab === 'line') {
       var inBat = save.lineup.batters.indexOf(c.uid), inSp = save.lineup.sp.indexOf(c.uid), inRp = save.lineup.rp.indexOf(c.uid);
-      var where = inBat >= 0 ? (inBat + 1) + '번 타자 (' + POS_NAME[POS_ORDER[inBat]] + ')' : inSp >= 0 ? '선발 ' + (inSp + 1) + '선발' : inRp >= 0 ? (inRp === 0 ? '불펜' : '마무리') : '라인업 미편성';
+      var where = inBat >= 0 ? (inBat + 1) + '번 타자 · ' + POS_NAME[src.pos] : inSp >= 0 ? '선발 ' + (inSp + 1) + '선발' : inRp >= 0 ? (inRp === 0 ? '불펜' : '마무리') : '라인업 미편성';
       body += '<div class="cd-body"><div class="row between"><b>현재: ' + where + '</b></div>';
       if (src.role === 'B') {
-        body += '<div class="hint">타순/포지션 슬롯을 선택해 바로 투입하세요. (같은 자리에 있던 카드는 빠집니다)</div><div class="mat-list">';
-        POS_ORDER.forEach(function (p, i) {
-          body += '<button type="button" class="btn btn-outline btn-xs" data-act="cd-line-in" data-slot="b' + i + '">' + (i + 1) + '번 ' + p + '</button>';
-        });
+        body += '<div class="hint">넣을 타순(1~9번)을 선택하세요. 이미 다른 타순에 있으면 두 선수가 맞바뀝니다.</div><div class="mat-list">';
+        for (var bsl = 0; bsl < 9; bsl++) {
+          var bcur = save.lineup.batters[bsl] && findCard(save.lineup.batters[bsl]);
+          var bwho = bcur ? esc(srcOf(bcur).name) : '빈 자리';
+          body += '<button type="button" class="btn btn-outline btn-xs' + (bsl === inBat ? ' sel' : '') + '" data-act="cd-line-in" data-slot="b' + bsl + '">' + (bsl + 1) + '번 · ' + bwho + '</button>';
+        }
         body += '</div>';
       } else {
         body += '<div class="hint">투수 슬롯을 선택해 바로 투입하세요.</div><div class="mat-list">';
@@ -3803,17 +3890,58 @@
       + '<span class="s-main"><span class="s-name">+ ' + (roleNeed === 'B' ? '타자' : '투수') + ' 선택</span><span class="s-sub">눌러서 카드 고르기</span></span><span class="s-ovr dim">—</span></div>';
   }
 
+  // v1.6.0 — 타순(1~9번) 줄: 타순 배지 · 포지션 · 주요 타격 스탯 · ▲ ↕ ▼ 버튼
+  function batSlotRow(idx, uid) {
+    var c = uid && findCard(uid);
+    var cls = 'slot bat-slot';
+    if (ui.lineupSwapMode) cls += ' swap-on';
+    if (ui.lineupSwapFrom === idx) cls += ' swap-src';
+    var upDis = idx === 0 ? ' disabled' : '';
+    var dnDis = idx === 8 ? ' disabled' : '';
+    var ctl = '<span class="bat-ctl">'
+      + '<button type="button" class="ord-up" data-act="bat-up" data-idx="' + idx + '" aria-label="' + (idx + 1) + '번을 위 타순으로"' + upDis + '>▲</button>'
+      + '<button type="button" class="ord-swap' + (ui.lineupSwapFrom === idx ? ' on' : '') + '" data-act="bat-swap" data-idx="' + idx + '" aria-label="' + (idx + 1) + '번 타순 바꾸기">↕</button>'
+      + '<button type="button" class="ord-down" data-act="bat-down" data-idx="' + idx + '" aria-label="' + (idx + 1) + '번을 아래 타순으로"' + dnDis + '>▼</button>'
+      + '</span>';
+    if (!c) {
+      return '<div class="' + cls + ' empty-slot" data-act="slot" data-kind="b" data-idx="' + idx + '">'
+        + '<div class="bat-top"><span class="s-tag"><b>' + (idx + 1) + '번</b><small>타자</small></span>'
+        + '<span class="s-main"><span class="s-name">+ ' + (idx + 1) + '번 타자 선택</span><span class="s-sub">눌러서 카드 고르기</span></span><span class="s-ovr dim">—</span></div>'
+        + '<div class="bat-bot"><span class="bat-stats dim">빈 타순 — 카드를 넣어 주세요</span>' + ctl + '</div></div>';
+    }
+    var src = srcOf(c), k = cardCalc(c);
+    var posNm = POS_NAME[src.pos] || src.pos;
+    var statsTxt = '컨택 ' + k.final.con + ' · 파워 ' + k.final.pwr + ' · 선구 ' + k.final.eye + ' · 주루 ' + k.final.spd;
+    return '<div class="' + cls + '" data-act="slot" data-kind="b" data-idx="' + idx + '">'
+      + '<div class="bat-top">'
+      + '<span class="s-tag"><b>' + (idx + 1) + '번</b><small>' + posNm + '</small></span>'
+      + '<span class="s-mini" style="--tc:' + teamColor(src.teamId) + ';--frame:#4a5872"><span class="s-fb ' + nameLenCls(src.name) + '">' + esc(src.name) + '</span>' + photoImgHtml(src.photo, src.photoFallback, src.name, true) + '</span>'
+      + '<span class="s-main"><span class="s-name">' + esc(src.name) + ' <small class="dim">' + src.year + ' ' + esc(teamShort(src.teamId)) + ' · ' + posNm + '</small></span><span class="s-sub">' + CARD_TYPES[src.cardType].name + ' ★' + c.star + ' · LV ' + (c.lv || 0) + ' · +' + (c.enh || 0) + '</span></span>'
+      + '<span class="s-ovr">' + k.ovr + '</span>'
+      + '<button type="button" class="s-x" data-act="slot-clear" data-kind="b" data-idx="' + idx + '" aria-label="' + (idx + 1) + '번 비우기">✕</button>'
+      + '</div>'
+      + '<div class="bat-bot"><span class="bat-stats">' + statsTxt + '</span>' + ctl + '</div></div>';
+  }
+
   function viewLineup() {
     var tp = teamPower();
-    var h = '<div class="page-head"><h1>👥 라인업</h1><div class="page-sub">타자 9명(1~9번 · 포지션별) + 선발 5명 + 불펜·마무리 2명</div></div>';
+    var h = '<div class="page-head"><h1>👥 라인업</h1><div class="page-sub">타자 9명(1~9번 타순 자유 설정) + 선발 5명 + 불펜·마무리 2명</div></div>';
 
     h += '<div class="panel"><div class="row between"><div><div class="hint">팀 전력</div><b style="font-size:24px">' + tp.power.toFixed(1) + '</b></div>'
       + '<div style="text-align:right"><div class="hint">타자 ' + tp.batAvg + ' · 선발 ' + tp.spAvg + ' · 불펜 ' + tp.rpAvg + '</div><div class="hint">세트덱 <b>+' + tp.deck + '</b> (' + tp.deckPts + 'p)</div></div></div>'
       + (tp.deckTeams.length ? '<div class="setdeck on">🎯 ' + tp.deckTeams.map(function (x) { return teamShort(x.id) + ' ×' + x.n; }).join(' · ') + ' — 세트덱 발동!</div>' : '<div class="setdeck">🎯 같은 구단(전신 포함) 카드 2장 이상이면 세트덱 발동</div>')
-      + '<div class="btn-row"><button type="button" class="btn btn-primary" data-act="auto-lineup">⚡ 자동 편성</button><button type="button" class="btn btn-outline" data-act="clear-lineup">전체 비우기</button></div></div>';
+      + '<div class="btn-row"><button type="button" class="btn btn-primary" data-act="auto-lineup">⚡ 자동 편성</button><button type="button" class="btn btn-gold" data-act="recommend-order">🧠 추천 타순</button></div>'
+      + '<div class="btn-row"><button type="button" class="btn btn-outline' + (ui.lineupSwapMode ? ' on' : '') + '" data-act="lineup-swap-toggle">↕ 타순 교체 모드' + (ui.lineupSwapMode ? ' · 켜짐' : '') + '</button><button type="button" class="btn btn-outline" data-act="clear-lineup">전체 비우기</button></div>'
+      + '<div class="hint lineup-tip">▲▼ 버튼으로 한 칸씩 이동 · <b>↕</b> 버튼을 누른 뒤 다른 줄을 누르면 두 타순이 맞바뀝니다. <b>↕ 타순 교체 모드</b>에서는 줄 자체를 눌러도 바뀝니다.</div></div>';
 
-    h += '<div class="panel lineage-sec"><div class="sec-head"><h2>⚾ 타순 (1~9번)</h2><span class="sec-sub">타순·수비 위치</span></div><div class="slot-list">';
-    for (var i = 0; i < 9; i++) h += slotRow('b', i, (i + 1) + '번', POS_NAME[POS_ORDER[i]], save.lineup.batters[i], 'B');
+    h += '<div class="panel lineage-sec"><div class="sec-head"><h2>⚾ 타순 (1~9번)</h2><span class="sec-sub">' + (ui.lineupSwapMode ? '교체 모드 — 줄을 눌러 바꾸기' : '탭해서 카드 교체 · ↕로 타순 바꾸기') + '</span></div>';
+    if (ui.lineupSwapFrom != null) {
+      h += '<div class="bat-swap-hint"><span>↕ <b>' + (ui.lineupSwapFrom + 1) + '번</b> ↔ 바꿀 타순을 누르세요</span><button type="button" data-act="lineup-swap-cancel">취소</button></div>';
+    } else if (ui.lineupSwapMode) {
+      h += '<div class="bat-swap-hint"><span>↕ <b>타순 교체 모드</b> — 바꿀 타자 줄을 차례로 누르세요</span><button type="button" data-act="lineup-swap-cancel">끄기</button></div>';
+    }
+    h += '<div class="slot-list">';
+    for (var i = 0; i < 9; i++) h += batSlotRow(i, save.lineup.batters[i]);
     h += '</div></div>';
 
     h += '<div class="panel"><div class="sec-head"><h2>🎯 선발 로테이션 (5명)</h2><span class="sec-sub">선발 투수</span></div><div class="slot-list">';
@@ -3829,14 +3957,14 @@
   function openSlotPicker(kind, idx) {
     var roleNeed = kind === 'b' ? 'B' : 'P';
     var cur = kind === 'b' ? save.lineup.batters[idx] : kind === 'sp' ? save.lineup.sp[idx] : save.lineup.rp[idx];
-    var slotPos = kind === 'b' ? POS_ORDER[idx] : (kind === 'sp' ? 'SP' : 'RP');
+    var slotPos = kind === 'b' ? 'B' : (kind === 'sp' ? 'SP' : 'RP');
     var list = save.roster.filter(function (c) { return srcOf(c).role === roleNeed; });
     list.sort(function (a, b) {
-      var sa = (srcOf(a).pos === slotPos ? 100 : 0) + (kind === 'b' && srcOf(a).pos === 'DH' ? 0 : 0) + cardOvr(a);
-      var sb = (srcOf(b).pos === slotPos ? 100 : 0) + cardOvr(b);
+      var sa = (kind === 'b' ? 0 : (srcOf(a).pos === slotPos ? 100 : 0)) + cardOvr(a);
+      var sb = (kind === 'b' ? 0 : (srcOf(b).pos === slotPos ? 100 : 0)) + cardOvr(b);
       return sb - sa;
     });
-    var html = '<div class="hint mb8">' + (kind === 'b' ? (idx + 1) + '번 · ' + POS_NAME[slotPos] : (kind === 'sp' ? '선발 ' + (idx + 1) + '선발' : (idx === 0 ? '불펜' : '마무리'))) + ' 슬롯에 넣을 카드를 고르세요. <b>포지션이 맞으면 보너스</b>가 붙습니다.</div>';
+    var html = '<div class="hint mb8">' + (kind === 'b' ? '<b>' + (idx + 1) + '번 타순</b>에 넣을 타자를 고르세요. 이미 다른 타순에 있으면 두 선수가 <b>맞바뀝니다.</b>' : (kind === 'sp' ? '선발 ' + (idx + 1) + '선발' : (idx === 0 ? '불펜' : '마무리')) + ' 슬롯에 넣을 투수를 고르세요. <b>포지션이 맞으면 보너스</b>가 붙습니다.') + '</div>';
     if (!list.length) html += '<div class="empty">보유한 ' + (roleNeed === 'B' ? '타자' : '투수') + ' 카드가 없습니다.</div>';
     else {
       html += '<div class="card-grid big">';
@@ -3847,15 +3975,24 @@
       });
       html += '</div>';
     }
-    openModal({ title: '카드 선택 — ' + (kind === 'b' ? (idx + 1) + '번 ' + slotPos : slotPos), body: html });
+    openModal({ title: '카드 선택 — ' + (kind === 'b' ? (idx + 1) + '번 타순' : (kind === 'sp' ? '선발 ' + (idx + 1) + '선발' : (idx === 0 ? '불펜' : '마무리'))), body: html });
   }
 
   function assignSlot(kind, idx, uid) {
     var c = findCard(uid); if (!c) return;
+    if (kind === 'b') {
+      // v1.6.0 — 타순 맞바꾸기: 선택한 카드가 이미 다른 타순에 있으면 그 자리 선수와 교체(빈칸·중복 없음)
+      var arr = save.lineup.batters;
+      var prev = arr.indexOf(uid);
+      var old = arr[idx];
+      if (prev >= 0 && prev !== idx) { arr[prev] = old; arr[idx] = uid; }
+      else { arr[idx] = uid; }
+      saveGame();
+      return;
+    }
     // remove card from any other slot
     ['batters', 'sp', 'rp'].forEach(function (k) { save.lineup[k] = save.lineup[k].map(function (u) { return u === uid ? null : u; }); });
-    if (kind === 'b') save.lineup.batters[idx] = uid;
-    else if (kind === 'sp') save.lineup.sp[idx] = uid;
+    if (kind === 'sp') save.lineup.sp[idx] = uid;
     else save.lineup.rp[idx] = uid;
     saveGame();
   }
@@ -4429,11 +4566,11 @@
     ['away', 'home'].forEach(function (side) {
       var bx = sim.box[side]; var id = side === 'away' ? sim.awayId : sim.homeId;
       var nm = side === 'away' ? (sim.awayName || teamShort(id)) : (sim.homeName || teamShort(id));
-      h += '<div class="box-sec-title">⚾ ' + esc(nm) + ' 타자</div><table class="box-tbl"><thead><tr><th style="text-align:left">선수</th><th>포지션</th><th>AB</th><th>R</th><th>H</th><th>HR</th><th>RBI</th><th>BB</th><th>SO</th></tr></thead><tbody>';
+      h += '<div class="box-sec-title">⚾ ' + esc(nm) + ' 타자</div><table class="box-tbl"><thead><tr><th>타순</th><th style="text-align:left">선수</th><th>포지션</th><th>AB</th><th>R</th><th>H</th><th>HR</th><th>RBI</th><th>BB</th><th>SO</th></tr></thead><tbody>';
       bx.batters.forEach(function (b) {
         if (!b.ab && !b.bb) return;
         var isMvp = sim.mvp && sim.mvp.name === b.name && sim.mvp.side === bx.name;
-        h += '<tr class="' + (isMvp ? 'mvp' : '') + '"><td class="bname">' + esc(b.name) + (isMvp ? ' ⭐' : '') + '</td><td>' + b.pos + '</td><td>' + b.ab + '</td><td>' + b.r + '</td><td>' + b.h + '</td><td>' + b.hr + '</td><td>' + b.rbi + '</td><td>' + b.bb + '</td><td>' + b.so + '</td></tr>';
+        h += '<tr class="' + (isMvp ? 'mvp' : '') + '"><td>' + (b.order || (b.idx + 1)) + '번</td><td class="bname">' + esc(b.name) + (isMvp ? ' ⭐' : '') + '</td><td>' + b.pos + '</td><td>' + b.ab + '</td><td>' + b.r + '</td><td>' + b.h + '</td><td>' + b.hr + '</td><td>' + b.rbi + '</td><td>' + b.bb + '</td><td>' + b.so + '</td></tr>';
       });
       h += '</tbody></table>';
       h += '<div class="box-sec-title">🔥 ' + esc(nm) + ' 투수</div><table class="box-tbl"><thead><tr><th style="text-align:left">선수</th><th>IP</th><th>H</th><th>R</th><th>ER</th><th>BB</th><th>SO</th></tr></thead><tbody>';
@@ -4973,7 +5110,7 @@
       if (el) {
         if (!bn) { el.innerHTML = ''; el.className = 'live-banner'; }
         else {
-          el.innerHTML = '<span class="bn-text">' + bn.t + '</span>' + (p.batter ? '<span class="bn-sub">' + esc(p.batter) + '</span>' : '');
+          el.innerHTML = '<span class="bn-text">' + bn.t + '</span>' + (p.batter ? '<span class="bn-sub">' + (p.batterOrder ? p.batterOrder + '번 · ' : '') + esc(p.batter) + '</span>' : '');
           el.className = 'live-banner show ' + bn.cls + (bn.big ? ' bn-big' : '');
           void el.offsetWidth;
           el.classList.add('bn-anim');
@@ -5149,12 +5286,12 @@
         }
         mu.innerHTML = '<div class="mu-side pit"><div class="mu-line"><span class="mu-tag">투수</span><b class="mu-name ' + nameLenCls(lastP.pitcher || '-') + '">' + esc(lastP.pitcher || '-') + '</b></div><span class="mu-meta">' + pc + '구 · OVR ' + pitOvr + '</span></div>'
           + '<div class="mu-vs">VS</div>'
-          + '<div class="mu-side bat"><div class="mu-line"><b class="mu-name ' + nameLenCls(lastP.batter || '-') + '">' + esc(lastP.batter || '-') + '</b><span class="mu-tag">타자</span></div><span class="mu-meta">오늘 ' + ab + '타수 ' + hitsToday + '안타 · OVR ' + batOvr + '</span></div>';
+          + '<div class="mu-side bat"><div class="mu-line"><b class="mu-name ' + nameLenCls(lastP.batter || '-') + '">' + esc(lastP.batter || '-') + '</b><span class="mu-tag">' + (lastP.batterOrder ? lastP.batterOrder + '번 타자' : '타자') + '</span></div><span class="mu-meta">오늘 ' + ab + '타수 ' + hitsToday + '안타 · OVR ' + batOvr + '</span></div>';
       } else {
         var homeP = (sim.box.home.pitchers || [])[0] || {}, awayB = (sim.box.away.batters || [])[0] || {};
         mu.innerHTML = '<div class="mu-side pit"><div class="mu-line"><span class="mu-tag">투수</span><b class="mu-name ' + nameLenCls(homeP.name || '-') + '">' + esc(homeP.name || '-') + '</b></div><span class="mu-meta">0구 · OVR ' + (homeP.ovr || 0) + '</span></div>'
           + '<div class="mu-vs">VS</div>'
-          + '<div class="mu-side bat"><div class="mu-line"><b class="mu-name ' + nameLenCls(awayB.name || '-') + '">' + esc(awayB.name || '-') + '</b><span class="mu-tag">타자</span></div><span class="mu-meta">오늘 0타수 0안타 · OVR ' + (awayB.ovr || 0) + '</span></div>';
+          + '<div class="mu-side bat"><div class="mu-line"><b class="mu-name ' + nameLenCls(awayB.name || '-') + '">' + esc(awayB.name || '-') + '</b><span class="mu-tag">' + ((awayB.order || 1) + '번 타자') + '</span></div><span class="mu-meta">오늘 0타수 0안타 · OVR ' + (awayB.ovr || 0) + '</span></div>';
       }
     }
     function sumArr(a) { return a.reduce(function (x, y) { return x + y; }, 0); }
@@ -5351,19 +5488,70 @@
     }
 
     // ---- 라인업 ----
-    if (act === 'slot') { openSlotPicker(t.getAttribute('data-kind'), Number(t.getAttribute('data-idx'))); return; }
+    if (act === 'slot') {
+      var sKind = t.getAttribute('data-kind'), sIdx = Number(t.getAttribute('data-idx'));
+      // v1.6.0 — 타순 교체 모드이거나 첫 탭으로 강조된 상태면 줄 탭 = 타순 맞바꾸기
+      if (sKind === 'b' && (ui.lineupSwapMode || ui.lineupSwapFrom != null)) {
+        var sr = batSwapTap(sIdx);
+        if (sr.swapped) toast('↕ ' + (sr.swapped[0] + 1) + '번 ↔ ' + (sr.swapped[1] + 1) + '번 타순 교체!');
+        if (sr.cancelled) toast('타순 교체를 취소했습니다.');
+        return;
+      }
+      openSlotPicker(sKind, sIdx); return;
+    }
     if (act === 'slot-clear') {
       var k2 = t.getAttribute('data-kind'), i2 = Number(t.getAttribute('data-idx'));
       ev.stopPropagation();
       if (k2 === 'b') save.lineup.batters[i2] = null; else if (k2 === 'sp') save.lineup.sp[i2] = null; else save.lineup.rp[i2] = null;
+      if (k2 === 'b' && ui.lineupSwapFrom === i2) ui.lineupSwapFrom = null;
       saveGame(); render(); return;
     }
     if (act === 'slot-pick') {
-      assignSlot(t.getAttribute('data-kind'), Number(t.getAttribute('data-idx')), t.getAttribute('data-uid'));
-      closeModal(); render(); toast('👥 라인업에 배치했습니다.'); return;
+      var pkKind = t.getAttribute('data-kind'), pkIdx = Number(t.getAttribute('data-idx'));
+      var pkBefore = pkKind === 'b' ? save.lineup.batters[pkIdx] : null;
+      assignSlot(pkKind, pkIdx, t.getAttribute('data-uid'));
+      closeModal(); render();
+      var pkAfter = pkKind === 'b' ? save.lineup.batters[pkIdx] : null;
+      if (pkKind === 'b' && pkAfter && pkBefore && pkBefore !== pkAfter) toast('👥 ' + (pkIdx + 1) + '번 타순에 배치 · 원래 선수와 맞바꿨습니다.');
+      else toast('👥 라인업에 배치했습니다.');
+      return;
     }
-    if (act === 'auto-lineup') { autoLineup(); closeModal(); render(); toast('⚡ 자동 편성 완료!'); return; }
-    if (act === 'clear-lineup') { save.lineup = { batters: [null, null, null, null, null, null, null, null, null], sp: [null, null, null, null, null], rp: [null, null] }; saveGame(); render(); toast('라인업을 비웠습니다.'); return; }
+    if (act === 'auto-lineup') { autoLineup(); closeModal(); render(); toast('⚡ 자동 편성 완료! 추천 타순으로 정렬했습니다.'); return; }
+    if (act === 'recommend-order') {
+      var anyBat = save.lineup.batters.some(function (u) { return !!u; });
+      if (!anyBat) autoLineup();
+      var rr = recommendBattingOrder();
+      render();
+      toast(rr.ok ? '🧠 추천 타순으로 정렬했습니다! (1~2번 테이블세터 · 3~5번 클린업)' : '먼저 타자를 배치해 주세요.');
+      return;
+    }
+    if (act === 'bat-up' || act === 'bat-down') {
+      var mIdx = Number(t.getAttribute('data-idx'));
+      var mDir = act === 'bat-up' ? -1 : 1;
+      var mTo = mIdx + mDir;
+      if (mTo < 0 || mTo > 8) return;
+      moveBatSlot(mIdx, mDir);
+      if (ui.lineupSwapFrom != null) ui.lineupSwapFrom = null;
+      render();
+      toast('↕ ' + (mIdx + 1) + '번 ↔ ' + (mTo + 1) + '번 타순 교체!');
+      return;
+    }
+    if (act === 'bat-swap') {
+      var swr = batSwapTap(Number(t.getAttribute('data-idx')));
+      if (swr.swapped) toast('↕ ' + (swr.swapped[0] + 1) + '번 ↔ ' + (swr.swapped[1] + 1) + '번 타순 교체!');
+      else if (swr.cancelled) toast('타순 교체를 취소했습니다.');
+      else if (swr.picked != null) toast('↕ ' + (swr.picked + 1) + '번 — 바꿀 타순을 누르세요.');
+      return;
+    }
+    if (act === 'lineup-swap-toggle') {
+      ui.lineupSwapMode = !ui.lineupSwapMode;
+      ui.lineupSwapFrom = null;
+      render();
+      toast(ui.lineupSwapMode ? '↕ 타순 교체 모드 — 바꿀 타자 줄을 차례로 누르세요.' : '타순 교체 모드를 껐습니다.');
+      return;
+    }
+    if (act === 'lineup-swap-cancel') { cancelBatSwap(); return; }
+    if (act === 'clear-lineup') { save.lineup = { batters: [null, null, null, null, null, null, null, null, null], sp: [null, null, null, null, null], rp: [null, null] }; ui.lineupSwapFrom = null; ui.lineupSwapMode = false; saveGame(); render(); toast('라인업을 비웠습니다.'); return; }
 
     // ---- 스카우트 ----
     if (act === 'scout') {
@@ -5641,7 +5829,11 @@
     rankBonusClaimed: rankBonusClaimed, rankClaimState: rankClaimState, rankErrText: rankErrText,
     openRankingModal: openRankingModal, rankingModalHtml: rankingModalHtml, refreshRankModal: refreshRankModal,
     setRankTab: setRankTab, manualRankSync: manualRankSync, claimRankBonus: claimRankBonus,
-    rankWinRateText: rankWinRateText
+    rankWinRateText: rankWinRateText,
+    // v1.6.0 검증용 — 타순 설정 (1~9번)
+    swapBatSlots: swapBatSlots, moveBatSlot: moveBatSlot, batSwapTap: batSwapTap,
+    recommendBattingOrder: recommendBattingOrder, viewLineup: viewLineup, batSlotRow: batSlotRow,
+    assignSlot: assignSlot, myLineupPlayers: myLineupPlayers, boxHtml: boxHtml
   };
 
 })(window);
